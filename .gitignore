@@ -21,3 +21,5 @@ results/N_hat_hourly.csv
 
 # 4. Giữ lại các file .gitkeep để không mất cấu trúc thư mục rỗng
 !.gitkeep
+# 5. Bản sao lưu do tools/report/update_report.py tạo
+*.bak

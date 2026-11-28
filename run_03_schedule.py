@@ -22,19 +22,20 @@ from src import scheduling as S
 from src import timeaxis as T
 
 
-def run_policies(P, p_max, skip_lp, nhat, thr, arrivals):
+def run_policies(P, p_max, skip_lp, nhat, thr, arrivals, fc=None):
     res = [S.run_priority_policy(P, "fcfs", np.inf, "FCFS-Uncontrolled"),
            S.run_priority_policy(P, "fcfs", p_max, "FCFS-Capped"),
            S.run_priority_policy(P, "edf", p_max, "EDF"),
            S.run_priority_policy(P, "llf", p_max, "LLF")]
     if not skip_lp:
-        res.append(S.run_lp_policy(P, p_max, None, "LP-rolling", verbose=False))
+        res.append(S.run_lp_policy(P, p_max, None, "LP-rolling", verbose=False, fc=fc))   # fc: dự báo N, L ngoài mẫu
+        res.append(S.run_lp_policy(P, p_max, None, "LP-basic", verbose=False, demand=False, safety=False))
         if nhat is not None:
             for g in C.RESERVE_GAMMAS:
                 R = S.build_reserve(P, nhat, thr, g, p_max)
-                res.append(S.run_lp_policy(P, p_max, R, f"LP+reserve(g={g})", verbose=False))
+                res.append(S.run_lp_policy(P, p_max, R, f"LP+reserve(g={g})", verbose=False, fc=fc))
         for lab, arr in arrivals.items():                    # LP có "xe ảo" từ dự báo số xe đến
-            res.append(S.run_lp_policy(P, p_max, None, f"LP+forecast({lab})", verbose=False, arrivals=arr))
+            res.append(S.run_lp_policy(P, p_max, None, f"LP+forecast({lab})", verbose=False, arrivals=arr, fc=fc))
         if P.info == "oracle":                               # tối ưu biết trước chỉ có nghĩa với thông tin đầy đủ
             res.append(S.run_offline_optimum(P, p_max))
     return res
@@ -72,12 +73,14 @@ def main(p_list, skip_lp, tariff, workers=6):
         print(f"  ngưỡng 'nhiều xe đến' = {thr:.2f} xe/giờ (phân vị {int(C.RESERVE_QUANTILE * 100)}% của tập train)")
     elif not skip_lp:
         print("  (không thấy results/N_hat_hourly.csv -> bỏ qua LP+reserve; hãy chạy run_02 trước)")
-    arrivals = {}
+    arrivals, fcN = {}, None
     fc_file = C.RESULTS / "forecast_predictions_test.csv"
     if not skip_lp and fc_file.exists():
         fc = pd.read_csv(fc_file, index_col=0, parse_dates=True)
         arrivals = {C.RESERVE_MODEL: fc[f"N_{C.RESERVE_MODEL}"].clip(lower=0),   # dự báo ngoài mẫu
                     "perfect": fc["N_actual"]}                                  # dự báo hoàn hảo: cận trên giá trị dự báo
+        # dự báo số xe đến và tải cho LP-rolling (bật khoảng đệm, mục tiêu đỉnh tháng)
+        fcN = pd.DataFrame({"N": fc[f"N_{C.RESERVE_MODEL}"], "L": fc[f"L_{C.RESERVE_MODEL}"]})
 
     probs = {info: S.Problem(sim, info, defaults, tariff) for info in infos}
     P = probs[infos[0]]
@@ -86,7 +89,7 @@ def main(p_list, skip_lp, tariff, workers=6):
     jobs = [(info, p_max) for info in infos for p_max in p_list]
     print(f"  chạy song song {len(jobs)} cấu hình ...", flush=True)
     with ProcessPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(run_policies, probs[info], p_max, skip_lp, nhat, thr, arrivals) for info, p_max in jobs]
+        futs = [ex.submit(run_policies, probs[info], p_max, skip_lp, nhat, thr, arrivals, fcN) for info, p_max in jobs]
         results = [f.result() for f in futs]
 
     rows, keep, loads, delivered = [], {}, {}, {}

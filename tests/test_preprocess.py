@@ -5,7 +5,9 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src import config as C
 from src import preprocess as pp
+from src import timeaxis as T
 
 
 def _raw(rows):
@@ -24,7 +26,8 @@ def test_dst_hours_are_neither_merged_nor_missing():
     s = pp.clean_sessions(raw)
     assert sorted(s["duration_h"].round(6)) == [round(1 / 3, 6), round(1 / 3, 6), 5.0]           # thời lượng theo giờ thực
     h = pp.build_hourly(s)
-    assert len(h) == 8760 and h.index.is_unique and (pd.Series(h.index).diff().dropna() == pd.Timedelta(hours=1)).all()
+    n_h = int((T.utc(C.DATA_END) - T.utc(C.DATA_START)) / pd.Timedelta(hours=1))
+    assert len(h) == n_h and h.index.is_unique and (pd.Series(h.index).diff().dropna() == pd.Timedelta(hours=1)).all()
     lt = h["local_time"]
     fall = h[lt.dt.normalize() == pd.Timestamp("2018-11-04")]
     spring = h[lt.dt.normalize() == pd.Timestamp("2019-03-10")]

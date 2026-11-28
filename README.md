@@ -26,6 +26,7 @@ ev_charging_project/
 ├── run_03_schedule.py
 ├── run_04_stats.py
 ├── run_05_backtest.py
+├── tools/report/        <- cập nhật số liệu trong báo cáo docs/Bao_cao_Version1.docx
 ├── make_demo_data.py    <- (tùy chọn) sinh dữ liệu giả
 └── requirements.txt
 ```
@@ -40,8 +41,10 @@ python run_01_preprocess.py      # -> data/processed/*.csv
 python run_02_forecast.py        # -> results/forecast_*.csv, figures/forecast_*.png, mlp_training_curve_*.png
 python run_02b_session_model.py  # -> results/session_predictions.csv, session_model_metrics.csv (~2 phút)
 python run_03_schedule.py        # -> results/schedule_*.csv, figures/schedule_*.png (~3 phút, chạy song song 6 tiến trình)
-python run_05_backtest.py        # -> results/backtest_*.csv (kiểm thử nhiều giai đoạn, ~20 phút)
+python run_05_backtest.py        # -> results/backtest_*.csv (kiểm thử nhiều giai đoạn, 18 cửa sổ, ~70 phút)
 python run_04_stats.py           # -> results/stats_*.csv (kiểm định thống kê, gồm cả gộp nhiều giai đoạn nếu đã chạy run_05)
+python make_demo_page.py         # -> docs/demo.html
+python tools/report/update_report.py   # -> cập nhật số liệu, bảng, hình trong docs/Bao_cao_Version1.docx
 ```
 
 Chạy thử khi chưa có dữ liệu thật (kết quả KHÔNG dùng để báo cáo):
@@ -57,9 +60,14 @@ Tùy chọn của bước 3: `--pmax 30 40` (các mức giới hạn trạm), `-
 
 ## 3. Lấy dữ liệu ACN-Data
 
-Site Caltech, **12 tháng từ 01/05/2018 đến 30/04/2019** (khoảng này đặt trong `src/config.py`: `DATA_START`, `DATA_END`).
-Chỉ dùng giai đoạn trước 03/2020 (tức từ 05/2018 đến 02/2020): từ 03/2020 Caltech đóng cửa vì COVID-19 nên lượng xe sạc
-tụt về gần 0 và làm méo dữ liệu.
+Site Caltech, **22 tháng từ 01/05/2018 đến 29/02/2020** (khoảng này đặt trong `src/config.py`: `DATA_START`, `DATA_END`).
+Dừng trước 03/2020: từ đó Caltech đóng cửa vì COVID-19 nên lượng xe sạc tụt về gần 0 và làm méo dữ liệu. Khoảng kiểm thử
+chính vẫn là 22/03–30/04/2019; dữ liệu 05/2019–02/2020 chỉ dùng cho kiểm thử nhiều giai đoạn (gồm mùa hè 2019).
+
+```powershell
+$env:ACN_API_TOKEN = "<token của bạn>"     # chỉ có hiệu lực trong cửa sổ PowerShell này
+python download_caltech.py --start 2018-05-01 --end 2020-02-29
+```
 
 Có hai cách: tải JSON từ ev.caltech.edu/dataset (dạng `{"_meta": ..., "_items": [ ... ]}`), hoặc chạy `python download_caltech.py` (cần `ACN_API_TOKEN`, tải từng
 đoạn 30 ngày ra `data/raw/caltech_*.jsonl`; vẫn đọc được các file `sessions_caltech_*.csv`. Đặt tất cả vào `data/raw/`; các file `manifest_*` được bỏ qua, phiên trùng
@@ -72,7 +80,7 @@ nên kWh được giả định cấp đều từ lúc cắm đến `doneChargin
 
 **Dự báo trước 24 giờ.** Mỗi hàng huấn luyện = một giờ t cần dự báo. Đặc trưng chỉ lấy từ dữ liệu cách t ít nhất 24 giờ
 (lag 24h, 48h, 168h; trung bình 7 ngày cùng giờ) cộng giờ, thứ, cuối tuần, ngày lễ. 7 ngày đầu (01–07/05/2018) chỉ làm lịch sử
-nên còn 8592 hàng = 7632 giờ train (08/05/2018–21/03/2019) + 960 giờ test (22/03–30/04/2019), nếu dữ liệu đủ 12 tháng.
+còn 7632 giờ train (08/05/2018–21/03/2019) + 960 giờ test (22/03–30/04/2019); các giờ sau đó chỉ dùng cho `run_05_backtest.py`.
 
 **Chia dữ liệu.** Theo thời gian, không xáo trộn. Tập test chỉ dùng một lần để báo cáo.
 
@@ -102,9 +110,10 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
   * `predicted`: kWh cần và thời gian đỗ do mô hình học máy dự báo lúc xe cắm (`run_02b_session_model.py`). Đặc trưng:
     giờ đến, thứ, khai báo (nếu có) và **lịch sử của chính người dùng** (`userID`, có ở ~87% phiên trong khoảng mô phỏng;
     chỉ dùng các phiên đã kết thúc trước lúc cắm). Mô hình `HistGradientBoostingRegressor` với hàm mất mát phân vị;
-    phân vị (`SESSION_Q_KWH`, `SESSION_Q_DUR`) được chọn bằng mô phỏng LP trên 4 tuần cuối của giai đoạn huấn luyện
+    phân vị (`SESSION_Q_KWH`, `SESSION_Q_DUR`) được chọn bằng mô phỏng LP trên 8 tuần cuối của giai đoạn huấn luyện
     (`SESSION_VAL_START`), không nhìn tập kiểm thử. Dự báo kWh hơi cao và giờ rời hơi sớm giúp LP thận trọng.
-* Chiến lược: `FCFS-Uncontrolled` (không giới hạn trạm), `FCFS-Capped`, `EDF`, `LLF`, `LP-rolling` (giải lại LP mỗi 15 phút),
+* Chiến lược: `FCFS-Uncontrolled` (không giới hạn trạm), `FCFS-Capped`, `EDF`, `LLF`, `LP-rolling` (giải lại LP mỗi 15 phút; hàm mục tiêu gồm tiền điện năng, phí công suất đỉnh và khoảng đệm trước
+  giờ rời, xem dưới), `LP-basic` (LP-rolling bản đầu, chỉ tiền điện năng: để đo tác dụng của hai cải tiến),
   `LP+reserve` (LP chừa công suất dự phòng γ·P_max ở các giờ dự báo có nhiều xe đến),
   `LP+forecast(RandomForest)` (mỗi giờ tương lai thêm một "xe ảo" gộp N̂ xe điển hình từ dự báo số xe đến; thiếu hụt của
   xe ảo bị phạt `BIG_M_FORECAST` < `BIG_M` nên xe thật luôn được ưu tiên), `LP+forecast(perfect)` (cùng cách nhưng dùng số xe
@@ -126,9 +135,27 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
 
   Phí công suất đỉnh **$15,51/kW/tháng** trên đỉnh 15 phút của tháng, được cộng vào chi phí của mọi chiến lược
   (`scheduling.daily_costs`): phí của tháng chia đều cho số ngày của tháng, tháng chỉ có một phần trong khoảng mô phỏng thì
-  chỉ tính phần ngày có mặt. LP vẫn tối ưu theo giá điện năng, còn giới hạn P_max quyết định đỉnh. Khoảng kiểm thử
-  (22/03–30/04/2019) và mọi cửa sổ kiểm thử nhiều giai đoạn (từ 05/10/2018) đều thuộc mùa đông. Hệ số phạt LP tính theo USD:
-  `BIG_M` = 10 $/kWh, `BIG_M_FORECAST` = 1 $/kWh, `EPS_EARLY` = 1e-5 $/kWh mỗi bước.
+  chỉ tính phần ngày có mặt. Khoảng kiểm thử chính (22/03–30/04/2019) thuộc mùa đông; các cửa sổ 06–09/2019 dùng giá mùa hè.
+  Hệ số phạt LP tính theo USD: `BIG_M` = 10 $/kWh, `BIG_M_FORECAST` = 1 $/kWh, `EPS_EARLY` = 1e-5 $/kWh mỗi bước.
+* **LP-rolling cải tiến** (`LP_DEMAND_CHARGE`, `LP_SAFETY_H`, `LP_LATE_PENALTY`):
+  * phí công suất đỉnh trong hàm mục tiêu: biến z ≥ 0 là phần tải vượt đỉnh đã xảy ra trong tháng, giá
+    $15,51/kW chia cho số ngày còn lại của tháng (cách của Lee et al. 2021);
+  * khoảng đệm chống "cận thị": mỗi kWh sạc trong `LP_SAFETY_H` = 1 giờ cuối trước giờ rời dự kiến bị phạt thêm
+    `LP_LATE_PENALTY` = 0,5 $/kWh, nên LP không dồn việc sạc sát giờ rời. Độ dài 1 giờ được chọn trong {0; 0,5; 1; 2}
+    giờ trên khoảng kiểm định 22/02–21/03/2019, trước khoảng kiểm thử.
+  * tham số theo mùa giá điện (`LP_LATE_PENALTY`, `LP_DEMAND_BY_SEASON`, khóa là tên mùa trong `TARIFFS`): dùng chung
+    giá trị mùa đông thì mùa hè LP dồn tải vào giờ cao điểm 12–18 giờ ($0,26668/kWh). Giá trị mùa hè được chọn lại trên
+    06–09/2018 (trước mọi khoảng kiểm thử) bằng `python tools/tune_lp_season.py --season "Mùa hè" --start 2018-06-01
+    --end 2018-10-01 --pmax 60 80` (P_max gấp đôi vì hè 2018 tải trạm gấp đôi; kết quả ở `results/tune_lp_summer.csv`):
+    tắt phí đỉnh trong hàm mục tiêu, giữ mức phạt 0,5 $/kWh.
+  * dùng dự báo ngoài mẫu (Random Forest, tham số `fc` của `run_lp_policy`; run_03 và run_05 truyền vào):
+    phần đệm chống dồn tải chỉ bật cho xe mà dự báo còn ≥ `LP_GATE_ARRIVALS` = 0,5 xe đến trước giờ rời của nó;
+    phần đệm cho độ bất định của giờ rời `LP_SAFETY_UNC_H` (declared 1 giờ, oracle và predicted 0) luôn bật;
+    mục tiêu đỉnh tháng = max(đỉnh đã có, `LP_PEAK_ALPHA` = 0,8 × tải dự báo lớn nhất trong tầm nhìn): LP coi phần dưới
+    mục tiêu là đã trả. Ba tham số chọn trên 25/01–21/03/2019 bằng `python tools/tune_lp_forecast.py`
+    (`results/tune_lp_forecast.csv`). Bước chọn phân vị của mô hình từng xe vẫn chạy LP không có dự báo.
+    Tác dụng chủ yếu là giảm kWh thiếu; mục tiêu đỉnh không giảm được phí đỉnh, và ở kịch bản oracle còn làm phí đỉnh
+    tăng vì LP dùng công suất tới mức tải dự báo cả khi đỉnh thực của tháng thấp hơn (mục 5.11 của báo cáo).
 * Kết quả: `results/schedule_summary.csv` (mọi kịch bản × P_max), `figures/schedule_tradeoff.png` (đánh đổi theo P_max),
   `schedule_comparison.png` và `schedule_load_profile_day.png` (ở `P_MAX_KW`).
 * Kiểm tra bất biến: `python tests/test_scheduling.py` (không vượt P_max, không cấp quá nhu cầu, tối ưu biết trước ≤ LP cuốn chiếu,
@@ -141,12 +168,30 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
 * **Dự báo và lập lịch:** bootstrap khối di động dạng vòng (moving block bootstrap): ghép các khối `BOOT_BLOCK_DAYS` = 7 ngày
   liên tiếp, 10.000 lần, khoảng tin cậy 95% theo phân vị. Lấy theo khối vì các ngày liền nhau phụ thuộc nhau (xe đỗ qua đêm,
   chu kỳ tuần). Ngày tính theo lịch địa phương. Cột `days_differ` cho biết bao nhiêu ngày hai chiến lược thực sự khác nhau.
-* **Kiểm thử nhiều giai đoạn** (`run_05_backtest.py`, cửa sổ trong `BACKTEST_WINDOWS`): 7 cửa sổ liên tiếp 05/10/2018–30/04/2019
-  (cửa sổ cuối = khoảng kiểm thử chính). Mỗi cửa sổ huấn luyện lại mọi mô hình chỉ trên dữ liệu trước nó (mô hình từng xe chọn
-  phân vị trên 28 ngày ngay trước), rồi mô phỏng các chiến lược chính ở `BACKTEST_PMAX`. `run_04_stats.py` gộp mọi ngày của mọi
+* **Kiểm thử nhiều giai đoạn** (`run_05_backtest.py`, cửa sổ trong `BACKTEST_WINDOWS`): 18 cửa sổ liên tiếp 05/10/2018–29/02/2020
+  (cửa sổ 22/03–30/04/2019 = khoảng kiểm thử chính; run_05 in ra "KHỚP" nếu cửa sổ này cho đúng số của run_03). Mỗi cửa sổ huấn luyện lại mọi mô hình chỉ trên dữ liệu trước nó (mô hình từng xe chọn
+  phân vị trên 56 ngày ngay trước), rồi mô phỏng các chiến lược chính ở `BACKTEST_PMAX`. `run_04_stats.py` gộp mọi ngày của mọi
   cửa sổ để kiểm định (`results/stats_backtest.csv`, kèm số cửa sổ cùng chiều và nhỏ nhất/lớn nhất theo cửa sổ).
 
-## 7. Trang demo
+## 7. Cập nhật báo cáo (`tools/report/`)
+
+```
+python tools/report/update_report.py             # sau khi chạy lại run_01..run_05
+python tools/report/update_report.py --no-word   # máy không có Microsoft Word
+```
+
+Đọc `results/` và `figures/`, rồi viết lại trong `docs/Bao_cao_Version1.docx` mọi con số, bảng kết quả, hình 3–7 và các câu kết
+luận phụ thuộc kết quả (có/không có ý nghĩa thống kê, LP có trùng tối ưu không, ...). Phần chữ không phụ thuộc kết quả giữ nguyên,
+nên vẫn sửa tay báo cáo trong Word được. Bản trước được lưu thành `docs/Bao_cao_Version1.docx.bak` (không đưa lên git). Nếu máy có
+Word, script tự cập nhật mục lục; nếu không, mở báo cáo, chuột phải vào mục lục → Update Field.
+
+* `refresh_report_us.py`: số liệu chương 1–8 (dự báo, lập lịch, biểu giá, kiểm định khoảng chính, nhận xét, phụ lục).
+* `refresh_backtest.py`: đoạn về trục thời gian UTC, bootstrap khối và toàn bộ mục 5.11 (dựng lại mỗi lần chạy).
+* `docx_el.py`, `docx_tools.py`: tách và dựng lại đoạn văn, bảng trong `word/document.xml`, giữ định dạng (kể cả chữ đậm).
+* Script tìm đoạn cần sửa theo cụm từ mở đầu của đoạn. Nếu sửa tay câu mở đầu của một đoạn có số liệu, script sẽ báo lỗi
+  `KeyError` và không ghi đè báo cáo: sửa lại cụm từ đó trong script hoặc trong báo cáo.
+
+## 8. Trang demo
 
 ```
 python make_demo_page.py        # -> docs/demo.html
@@ -156,7 +201,7 @@ Một file HTML duy nhất, mở bằng trình duyệt (bấm đúp), **không c
 được nhúng sẵn. Gồm 4 phần: dữ liệu, dự báo (chọn đại lượng/tuần/mô hình), lập lịch (chọn P_max, kịch bản thông tin, ngày),
 đánh đổi theo P_max. Cần chạy run_01–run_03 (cả run_02b) trước. Chạy lại `make_demo_page.py` mỗi khi kết quả thay đổi.
 
-## 8. Lưu ý
+## 9. Lưu ý
 
 * Số phiên sau làm sạch phụ thuộc quy tắc lọc trong `clean_sessions` (xem nhật ký in ra); chỉnh `MIN_KWH` và các bước lọc nếu cần.
 * `cost_saving_vs_uncontrolled_%` chỉ có ý nghĩa khi so sánh các chiến lược cùng đáp ứng đủ năng lượng; hãy đọc kèm `pct_energy_served` và `cost_per_kWh_USD` (gồm phí công suất đỉnh; tách riêng ở `energy_cost_USD`, `demand_cost_USD`).

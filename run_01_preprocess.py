@@ -22,6 +22,7 @@ def main(raw_dir):
     print("\n2) Làm sạch -> bảng phiên sạc")
     sessions = pp.clean_sessions(raw)
     sessions.to_csv(C.DATA_PROC / "sessions.csv", index=False)
+    pd.DataFrame(sessions.attrs["clean_log"], columns=["step", "sessions"]).to_csv(C.DATA_PROC / "cleaning_log.csv", index=False)
 
     print("\n3) Tổng hợp theo giờ (N: số xe đến, L: tải kW)")
     hourly = pp.build_hourly(sessions)

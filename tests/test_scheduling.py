@@ -39,16 +39,55 @@ def test_invariants_and_offline_is_lower_bound():
     p_max = 30.0
     s["kwh_pred"], s["dur_pred"] = 8.0, 3.0
     arr = pd.Series(1.5, index=pd.date_range(T.utc(C.SIM_START), periods=48, freq="h"))
+    fc = pd.DataFrame({"N": arr, "L": 20.0})
     for info in ["oracle", "declared", "predicted"]:
         P = S.Problem(s, info, defaults=(8.0, 5.0))
         for r in [S.run_priority_policy(P, "edf", p_max), S.run_priority_policy(P, "llf", p_max),
-                  S.run_lp_policy(P, p_max, verbose=False), S.run_lp_policy(P, p_max, verbose=False, arrivals=arr)]:
+                  S.run_lp_policy(P, p_max, verbose=False), S.run_lp_policy(P, p_max, verbose=False, arrivals=arr),
+                  S.run_lp_policy(P, p_max, verbose=False, fc=fc)]:
             check(P, r, p_max)
     P = S.Problem(s, "oracle")
-    off, lp = S.run_offline_optimum(P, p_max), S.run_lp_policy(P, p_max, verbose=False)
+    off = S.run_offline_optimum(P, p_max)
     check(P, off, p_max)
-    cost = lambda r: (r.load * S.DT * P.price).sum() + C.BIG_M * (P.E - r.delivered).sum()
-    assert cost(off) <= cost(lp) + 1e-3, "tối ưu biết trước phải là cận dưới của LP cuốn chiếu"
+    # hóa đơn thật (tiền điện năng + phí công suất đỉnh) + phạt kWh thiếu; sai số cho phép = phần phá hòa EPS_EARLY
+    cost = lambda r: S.summarize(P, r, p_max)["total_cost_USD"] + C.BIG_M * (P.E - r.delivered).sum()
+    for lp in [S.run_lp_policy(P, p_max, verbose=False), S.run_lp_policy(P, p_max, verbose=False, demand=False, safety=False),
+               S.run_lp_policy(P, p_max, verbose=False, fc=fc)]:
+        assert cost(off) <= cost(lp) + 0.01, "tối ưu biết trước phải là cận dưới của LP cuốn chiếu"
+
+
+def test_demand_aware_lp_flattens_peak():
+    # 4 xe đỗ cả ngày, mỗi xe cần 10 kWh: LP biết phí đỉnh trải đều công suất thay vì sạc dồn cùng lúc
+    t0 = T.utc(C.SIM_START) + pd.Timedelta(hours=8)
+    s = pd.DataFrame({"session_id": range(4), "connect": [t0] * 4, "disconnect": [t0 + pd.Timedelta(hours=8)] * 4,
+                      "kwh_delivered": [10.0] * 4, "kwh_requested": np.nan, "requested_departure": pd.NaT})
+    P = S.Problem(s, "oracle")
+    flat, basic = S.run_lp_policy(P, 40.0, verbose=False), S.run_lp_policy(P, 40.0, verbose=False, demand=False, safety=False)
+    assert abs(flat.delivered.sum() - 40) < 1e-6 and abs(basic.delivered.sum() - 40) < 1e-6
+    assert flat.load.max() < basic.load.max() - 1, (flat.load.max(), basic.load.max())
+
+
+def test_forecast_gate_turns_off_buffer_without_arrivals():
+    # dự báo không còn xe nào đến -> phần đệm chống dồn tải tắt; oracle không có phần đệm cho độ bất định -> như không đệm.
+    # L dự báo = 0 nên mục tiêu đỉnh không đổi gì.
+    s = make_sessions()
+    P = S.Problem(s, "oracle", defaults=(8.0, 5.0))
+    fc = pd.DataFrame({"N": 0.0, "L": 0.0}, index=pd.date_range(T.utc(C.SIM_START), periods=60, freq="h"))
+    if C.LP_GATE_ARRIVALS > 0 and C.LP_SAFETY_UNC_H["oracle"] == 0:
+        a, b = S.run_lp_policy(P, 30.0, verbose=False, fc=fc), S.run_lp_policy(P, 30.0, verbose=False, safety=False)
+        assert np.allclose(a.load, b.load)
+
+
+def test_lp_parameters_follow_price_season():
+    # tham số LP theo mùa: bước mùa hè dùng mức phạt/bật-tắt phí đỉnh của mùa hè; tắt phí đỉnh thì demand=True không đổi gì
+    t0 = T.utc("2019-07-08 08:00")
+    s = pd.DataFrame({"session_id": range(4), "connect": [t0] * 4, "disconnect": [t0 + pd.Timedelta(hours=8)] * 4,
+                      "kwh_delivered": [10.0] * 4, "kwh_requested": np.nan, "requested_departure": pd.NaT})
+    P = S.Problem(s, "oracle", t0=t0)
+    assert (P.late_pen == C.LP_LATE_PENALTY["Mùa hè"]).all() and (P.demand_on == C.LP_DEMAND_BY_SEASON["Mùa hè"]).all()
+    if not C.LP_DEMAND_BY_SEASON["Mùa hè"]:
+        on, off = S.run_lp_policy(P, 40.0, verbose=False, demand=True), S.run_lp_policy(P, 40.0, verbose=False, demand=False)
+        assert np.allclose(on.load, off.load)
 
 
 def test_partial_steps_follow_real_presence():
@@ -109,4 +148,6 @@ def test_session_history_has_no_leakage():
 if __name__ == "__main__":
     test_tariff_bands(); test_invariants_and_offline_is_lower_bound(); test_session_history_has_no_leakage()
     test_partial_steps_follow_real_presence(); test_demand_charge_is_monthly_peak_spread_over_days()
+    test_demand_aware_lp_flattens_peak(); test_lp_parameters_follow_price_season()
+    test_forecast_gate_turns_off_buffer_without_arrivals()
     print("OK")

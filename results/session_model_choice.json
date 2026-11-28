@@ -1,66 +1,66 @@
 {
   "q_kwh": 0.85,
-  "q_dur": 0.15,
+  "q_dur": 0.3,
   "validation": [
     {
       "q_kwh": 0.5,
       "q_dur": 0.3,
-      "val_objective": 11555
+      "val_objective": 25031
     },
     {
       "q_kwh": 0.5,
       "q_dur": 0.15,
-      "val_objective": 9560
+      "val_objective": 22939
     },
     {
       "q_kwh": 0.5,
       "q_dur": 0.05,
-      "val_objective": 11265
+      "val_objective": 27921
     },
     {
       "q_kwh": 0.7,
       "q_dur": 0.3,
-      "val_objective": 10578
+      "val_objective": 23619
     },
     {
       "q_kwh": 0.7,
       "q_dur": 0.15,
-      "val_objective": 9007
+      "val_objective": 22747
     },
     {
       "q_kwh": 0.7,
       "q_dur": 0.05,
-      "val_objective": 11616
+      "val_objective": 28701
     },
     {
       "q_kwh": 0.85,
       "q_dur": 0.3,
-      "val_objective": 9802
+      "val_objective": 22394
     },
     {
       "q_kwh": 0.85,
       "q_dur": 0.15,
-      "val_objective": 8915
+      "val_objective": 23197
     },
     {
       "q_kwh": 0.85,
       "q_dur": 0.05,
-      "val_objective": 11959
+      "val_objective": 29398
     },
     {
       "q_kwh": 0.95,
       "q_dur": 0.3,
-      "val_objective": 9180
+      "val_objective": 22543
     },
     {
       "q_kwh": 0.95,
       "q_dur": 0.15,
-      "val_objective": 9227
+      "val_objective": 23783
     },
     {
       "q_kwh": 0.95,
       "q_dur": 0.05,
-      "val_objective": 12499
+      "val_objective": 30189
     }
   ]
 }

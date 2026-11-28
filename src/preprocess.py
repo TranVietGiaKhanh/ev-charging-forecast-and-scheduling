@@ -145,6 +145,7 @@ def clean_sessions(raw: pd.DataFrame) -> pd.DataFrame:
         print(f"  {name:<70s} {n:>6d}")
     print(f"  -> Số phiên cuối cùng: {len(out)} "
           f"(có khai báo kWhRequested: {int(out['has_declaration'].sum())})")
+    out.attrs["clean_log"] = log                         # run_01 ghi ra data/processed/cleaning_log.csv
     return out
 
 
@@ -158,7 +159,7 @@ def build_hourly(sessions: pd.DataFrame) -> pd.DataFrame:
         rồi cộng dồn phần năng lượng rơi vào từng giờ. Vì mỗi giờ dài 1 h nên kWh = kW trung bình.
     """
     t0 = T.utc(C.DATA_START)
-    n_hours = int((T.utc(C.DATA_END) - t0) / pd.Timedelta(hours=1))           # 8760 giờ thực với 12 tháng
+    n_hours = int((T.utc(C.DATA_END) - t0) / pd.Timedelta(hours=1))           # số giờ thực của khoảng dữ liệu
     idx = pd.date_range(t0, periods=n_hours, freq="h", name="timestamp_utc")
 
     N = sessions["connect"].dt.floor("h").value_counts().reindex(idx, fill_value=0).astype(float)

@@ -1,11 +1,14 @@
 group,comparison,config,metric,estimate,CI95_low,CI95_high,boot_share_le_0,days_differ,significant_95,windows_positive,window_min,window_max
-Dự báo,MLP so với SeasonalNaive_24h,"N, 7 cửa sổ (DM p = 0.0000)",% giảm MAE,21.905,14.323,27.79,0.0,208,có,6/7,-3.119,38.854
-Dự báo,MLP so với RandomForest,"N, 7 cửa sổ (DM p = 0.0438)",% giảm MAE,2.302,-0.299,4.725,0.0423,208,không,6/7,-7.142,5.412
-Dự báo,MLP so với SeasonalNaive_24h,"L, 7 cửa sổ (DM p = 0.0000)",% giảm MAE,29.769,23.841,34.672,0.0,208,có,7/7,12.305,40.487
-Dự báo,MLP so với RandomForest,"L, 7 cửa sổ (DM p = 0.0151)",% giảm MAE,2.41,0.702,4.005,0.0038,208,có,5/7,-0.718,4.515
-Lập lịch,LP-rolling so với FCFS-Uncontrolled,"SCE_TOU_EV_4, oracle, 40 kW",% tiết kiệm chi phí,47.985,44.933,50.765,0.0,206,có,7/7,39.685,58.779
-Giá trị dự báo từng xe,predicted so với declared (LP-rolling),"SCE_TOU_EV_4, predicted/declared, 25 kW",% giảm kWh thiếu,4.695,3.291,6.615,0.0,165,có,6/7,-0.546,11.76
-Giá trị dự báo từng xe,predicted so với declared (LP-rolling),"SCE_TOU_EV_4, predicted/declared, 40 kW",% giảm kWh thiếu,15.952,11.424,21.019,0.0,146,có,6/7,-12.166,55.009
-Lập lịch,LLF so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,1750.694,1177.549,2411.723,0.0,132,có,7/7,72.108,753.099
-Giá trị dự báo xe đến,LP+forecast(RandomForest) so với LP-rolling,"SCE_TOU_EV_4, oracle, 25 kW",kWh thiếu giảm được,31.471,-5.581,61.64,0.0429,30,không,6/7,-3.209,8.614
-Giá trị dự báo xe đến,LP+forecast(perfect) so với LP+forecast(RandomForest),"SCE_TOU_EV_4, oracle, 25 kW",kWh thiếu giảm được,10.919,-8.623,37.09,0.1738,23,không,4/7,-2.086,6.298
+Dự báo,MLP so với SeasonalNaive_24h,"N, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,25.395,21.785,28.415,0.0,513,có,17/18,-3.119,38.854
+Dự báo,MLP so với RandomForest,"N, 18 cửa sổ (DM p = 0.0001)",% giảm MAE,2.614,1.108,4.044,0.0002,513,có,16/18,-7.142,10.651
+Dự báo,MLP so với SeasonalNaive_24h,"L, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,32.487,29.045,35.454,0.0,513,có,18/18,9.791,42.083
+Dự báo,MLP so với RandomForest,"L, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,4.065,2.754,5.403,0.0,513,có,15/18,-0.754,10.252
+Lập lịch,LP-rolling so với FCFS-Uncontrolled,"SCE_TOU_EV_4, oracle, 40 kW",% tiết kiệm chi phí,44.2,42.039,46.283,0.0,512,có,18/18,31.725,58.684
+Giá trị dự báo từng xe,predicted so với declared (LP-rolling),"SCE_TOU_EV_4, predicted/declared, 25 kW",% giảm kWh thiếu,5.265,3.159,8.082,0.0,375,có,15/18,-3.836,22.037
+Giá trị dự báo từng xe,predicted so với declared (LP-rolling),"SCE_TOU_EV_4, predicted/declared, 40 kW",% giảm kWh thiếu,11.676,6.882,20.893,0.0,331,có,17/18,-56.532,61.065
+Lập lịch,LLF so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,2071.918,1453.864,2813.397,0.0,275,có,18/18,13.124,746.686
+Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, oracle, 40 kW",% tiết kiệm chi phí,-1.136,-1.699,-0.511,0.9991,361,có,2/18,-4.354,5.896
+Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, predicted, 40 kW",% tiết kiệm chi phí,-0.692,-0.995,-0.328,0.9993,377,có,2/18,-2.506,3.614
+Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,919.857,728.751,1120.096,0.0,315,có,18/18,4.294,117.201
+Giá trị dự báo xe đến,LP+forecast(RandomForest) so với LP-rolling,"SCE_TOU_EV_4, oracle, 25 kW",kWh thiếu giảm được,65.718,37.227,97.146,0.0,43,có,15/18,0.0,10.116
+Giá trị dự báo xe đến,LP+forecast(perfect) so với LP+forecast(RandomForest),"SCE_TOU_EV_4, oracle, 25 kW",kWh thiếu giảm được,2.342,-12.494,15.576,0.3614,29,không,9/18,-5.02,3.181

@@ -76,12 +76,14 @@ def _daily(P, loads, delivered):
 
 
 def _sched_job(args):
-    wid, w0, sim, defaults, tariff, info, p_max, arrivals = args
+    wid, w0, sim, defaults, tariff, info, p_max, arrivals, fc = args
     P = S.Problem(sim, info, defaults, tariff, t0=w0)
     res = [S.run_priority_policy(P, "fcfs", np.inf, "FCFS-Uncontrolled"), S.run_priority_policy(P, "llf", p_max, "LLF"),
-           S.run_lp_policy(P, p_max, None, "LP-rolling", verbose=False)]
+           S.run_lp_policy(P, p_max, None, "LP-rolling", verbose=False, fc=fc),
+           S.run_lp_policy(P, p_max, None, "LP-basic", verbose=False, demand=False, safety=False)]
     if info == "oracle":
-        res += [S.run_offline_optimum(P, p_max)] + [S.run_lp_policy(P, p_max, None, f"LP+forecast({k})", verbose=False, arrivals=a)
+        res += [S.run_offline_optimum(P, p_max)] + [S.run_lp_policy(P, p_max, None, f"LP+forecast({k})", verbose=False, arrivals=a,
+                                                                    fc=fc)
                                                     for k, a in arrivals.items()]
     key = {"window": wid, "tariff": tariff, "info": info, "p_max_kW": p_max}
     summ = [{**key, **S.summarize(P, r, p_max)} for r in res]
@@ -104,7 +106,7 @@ def run(workers=6):
     fm.to_csv(C.RESULTS / "backtest_forecast_metrics.csv", index=False)
     fp.to_csv(C.RESULTS / "backtest_forecast_predictions.csv")
 
-    print("\n2) Mô hình từng xe cho từng cửa sổ (chọn phân vị trên 4 tuần trước cửa sổ)")
+    print(f"\n2) Mô hình từng xe cho từng cửa sổ (chọn phân vị trên {C.BACKTEST_VAL_DAYS // 7} tuần trước cửa sổ)")
     with ProcessPoolExecutor(max_workers=workers) as ex:
         sw = list(ex.map(_session_window, [(s, f, wid, w0, w1) for wid, w0, w1 in W]))
     pd.DataFrame([{"window": wid, "q_kwh": qk, "q_dur": qd} for wid, qk, qd, _ in sw]) \
@@ -121,10 +123,11 @@ def run(workers=6):
         win = fp[fp.window == wid]
         arrivals = {C.RESERVE_MODEL: win[f"N_{C.RESERVE_MODEL}"],
                     "perfect": hourly.loc[(hourly.index >= w0) & (hourly.index < w1), "N"]}
+        fc = pd.DataFrame({"N": win[f"N_{C.RESERVE_MODEL}"], "L": win[f"L_{C.RESERVE_MODEL}"]})   # cho LP-rolling
         for tariff, infos in ((C.TARIFF, C.INFO_SCENARIOS),):
             for info in infos:
                 for p_max in C.BACKTEST_PMAX:
-                    jobs.append((wid, w0, sim, defaults, tariff, info, p_max, arrivals))
+                    jobs.append((wid, w0, sim, defaults, tariff, info, p_max, arrivals, fc))
     with ProcessPoolExecutor(max_workers=workers) as ex:
         out = list(ex.map(_sched_job, jobs))
     summary = pd.DataFrame([r for summ, _ in out for r in summ])
@@ -136,11 +139,11 @@ def run(workers=6):
 
     # kiểm tra nhất quán: cửa sổ trùng khoảng kiểm thử chính phải cho đúng số của run_03 (cùng dữ liệu, cùng mốc)
     main_f = C.RESULTS / "schedule_summary.csv"
-    if main_f.exists() and C.BACKTEST_WINDOWS[-1][0] == C.SIM_START[:10]:
+    if main_f.exists() and C.SIM_START[:10] in [a for a, _ in C.BACKTEST_WINDOWS]:
         m = pd.read_csv(main_f).set_index(["info", "p_max_kW", "policy"])
-        x = summary[(summary.window == C.BACKTEST_WINDOWS[-1][0]) & (summary.tariff == C.TARIFF)]
+        x = summary[(summary.window == C.SIM_START[:10]) & (summary.tariff == C.TARIFF)]
         dev = max(abs(r.unmet_energy_kWh - m.loc[(r["info"], r.p_max_kW, r.policy), "unmet_energy_kWh"]) for _, r in x.iterrows())
-        print(f"\nKiểm tra nhất quán với run_03 (cửa sổ cuối): chênh kWh thiếu lớn nhất = {dev:.3f} "
+        print(f"\nKiểm tra nhất quán với run_03 (cửa sổ {C.SIM_START[:10]}): chênh kWh thiếu lớn nhất = {dev:.3f} "
               + ("-> KHỚP" if dev < 0.05 else "-> KHÔNG KHỚP, cần kiểm tra"))
     pd.set_option("display.width", 250)
     print("\nDự báo - MAE theo cửa sổ (mô hình học được tốt nhất và SN24):")

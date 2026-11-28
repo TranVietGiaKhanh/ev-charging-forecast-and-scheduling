@@ -127,6 +127,14 @@ def schedule_tests():
             X = np.column_stack([unmet(k("predicted", p, "LP-rolling")), unmet(k("declared", p, "LP-rolling"))])
             rows.append(_row("Giá trị dự báo từng xe", "predicted so với declared (LP-rolling)", f"{tname}, {p:g} kW",
                              "% giảm kWh thiếu", *boot_days(X, pct_better)))
+        # 3b) LP cải tiến (phí đỉnh + khoảng đệm) so với LP-basic: chi phí và kWh thiếu, 40 kW
+        for info in ("oracle", "declared", "predicted"):
+            X = np.column_stack([cost(k(info, 40, "LP-rolling")), cost(k(info, 40, "LP-basic"))])
+            rows.append(_row("Lập lịch", "LP-rolling so với LP-basic", f"{tname}, {info}, 40 kW", "% tiết kiệm chi phí",
+                             *boot_days(X, pct_better)))
+            X = np.column_stack([unmet(k(info, 40, "LP-rolling")), unmet(k(info, 40, "LP-basic"))])
+            rows.append(_row("Lập lịch", "LP-rolling so với LP-basic", f"{tname}, {info}, 40 kW", "kWh thiếu giảm được",
+                             *boot_days(X, diff)))
         # 4) LLF so với LP khi chỉ có thông tin dự báo
         X = np.column_stack([unmet(k("predicted", 40, "LLF")), unmet(k("predicted", 40, "LP-rolling"))])
         rows.append(_row("Lập lịch", "LLF so với LP-rolling", f"{tname}, predicted, 40 kW", "kWh thiếu giảm được",
@@ -184,6 +192,9 @@ def backtest_tests():
         ("Giá trị dự báo từng xe", "predicted so với declared (LP-rolling)", C.TARIFF, 25, ("predicted", "LP-rolling"), ("declared", "LP-rolling"), "unmet", "% giảm kWh thiếu", pct_better),
         ("Giá trị dự báo từng xe", "predicted so với declared (LP-rolling)", C.TARIFF, 40, ("predicted", "LP-rolling"), ("declared", "LP-rolling"), "unmet", "% giảm kWh thiếu", pct_better),
         ("Lập lịch", "LLF so với LP-rolling", C.TARIFF, 40, ("predicted", "LLF"), ("predicted", "LP-rolling"), "unmet", "kWh thiếu giảm được", diff),
+        ("Lập lịch", "LP-rolling so với LP-basic", C.TARIFF, 40, ("oracle", "LP-rolling"), ("oracle", "LP-basic"), "cost", "% tiết kiệm chi phí", pct_better),
+        ("Lập lịch", "LP-rolling so với LP-basic", C.TARIFF, 40, ("predicted", "LP-rolling"), ("predicted", "LP-basic"), "cost", "% tiết kiệm chi phí", pct_better),
+        ("Lập lịch", "LP-rolling so với LP-basic", C.TARIFF, 40, ("predicted", "LP-rolling"), ("predicted", "LP-basic"), "unmet", "kWh thiếu giảm được", diff),
     ]
     for tf in (C.TARIFF,):
         claims += [("Giá trị dự báo xe đến", f"LP+forecast({C.RESERVE_MODEL}) so với LP-rolling", tf, 25, ("oracle", f"LP+forecast({C.RESERVE_MODEL})"), ("oracle", "LP-rolling"), "unmet", "kWh thiếu giảm được", diff),

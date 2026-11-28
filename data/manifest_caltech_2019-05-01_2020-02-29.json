@@ -1,0 +1,77 @@
+{
+  "site": "caltech",
+  "start_local_date": "2019-05-01",
+  "end_local_date": "2020-02-29",
+  "timezone": "America/Los_Angeles",
+  "chunk_days": 30,
+  "rows_downloaded": 8373,
+  "fetched_at_utc": "2026-11-28T14:30:50+00:00",
+  "chunks": [
+    {
+      "chunk": "caltech_20190501_20190530",
+      "n": 926,
+      "expected": 926,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20190531_20190629",
+      "n": 912,
+      "expected": 912,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20190630_20190729",
+      "n": 757,
+      "expected": 757,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20190730_20190828",
+      "n": 853,
+      "expected": 853,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20190829_20190927",
+      "n": 868,
+      "expected": 868,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20190928_20191027",
+      "n": 826,
+      "expected": 826,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20191028_20191126",
+      "n": 889,
+      "expected": 889,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20191127_20191226",
+      "n": 637,
+      "expected": 637,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20191227_20200125",
+      "n": 667,
+      "expected": 667,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20200126_20200224",
+      "n": 872,
+      "expected": 872,
+      "source": "api"
+    },
+    {
+      "chunk": "caltech_20200225_20200229",
+      "n": 166,
+      "expected": 166,
+      "source": "api"
+    }
+  ]
+}

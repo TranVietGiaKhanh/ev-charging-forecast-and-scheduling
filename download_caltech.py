@@ -5,7 +5,7 @@ Cần API token miễn phí: đăng ký tại https://ev.caltech.edu/register r�
 
     $env:ACN_API_TOKEN = "<token của bạn>"      # PowerShell (hoặc truyền --token)
     python download_caltech.py
-    python download_caltech.py --start 2018-05-01 --end 2019-04-30
+    python download_caltech.py --start 2018-05-01 --end 2020-02-29
 
 Sinh ra: data/raw/caltech_YYYYMMDD_YYYYMMDD.jsonl (mỗi đoạn 30 ngày một file, ngày cuối tính cả)
          data/manifest_caltech_<start>_<end>.json
@@ -106,7 +106,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--site", default="caltech", choices=["caltech", "jpl", "office001"])
     ap.add_argument("--start", default="2018-05-01", help="ngày đầu (giờ địa phương, khớp config.DATA_START)")
-    ap.add_argument("--end", default="2019-04-30", help="ngày cuối, tính cả ngày này")
+    ap.add_argument("--end", default="2020-02-29", help="ngày cuối, tính cả ngày này (khớp config.DATA_END)")
     ap.add_argument("--chunk-days", type=int, default=30)
     ap.add_argument("--page-size", type=int, default=100)
     ap.add_argument("--token", default=os.environ.get("ACN_API_TOKEN"), help="mặc định lấy từ biến môi trường ACN_API_TOKEN")

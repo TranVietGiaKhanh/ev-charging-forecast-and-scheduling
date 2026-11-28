@@ -51,7 +51,7 @@ def build_data():
 
     return {
         "meta": {"n_sessions": len(s), "n_hours": len(h), "sim_sessions": len(sim),
-                 "data_start": C.DATA_START[:10], "data_end": "2019-04-30",
+                 "data_start": C.DATA_START[:10], "data_end": str((pd.Timestamp(C.DATA_END) - pd.Timedelta(days=1)).date()),
                  "sim_start": C.SIM_START[:10], "port_kw": C.PORT_MAX_KW,
                  "tariff_text": tariff_text},
         "session_metrics": sm,
@@ -255,13 +255,14 @@ const pad = (n) => String(n).padStart(2, "0");
 
 // ---- màu cố định theo chiến lược (màu đi theo đối tượng, không đổi khi lọc)
 // LP+reserve(g=0.2) có trong CSV nhưng không hiện: kết quả gần như trùng g=0.1
-const POLS = ["FCFS-Uncontrolled", "FCFS-Capped", "EDF", "LLF", "LP-rolling", "LP+reserve(g=0.1)", "LP+forecast(RandomForest)",
+const POLS = ["FCFS-Uncontrolled", "FCFS-Capped", "EDF", "LLF", "LP-rolling", "LP-basic", "LP+reserve(g=0.1)", "LP+forecast(RandomForest)",
               "LP+forecast(perfect)", "Offline-optimal"];
 const PCOL = { "LP-rolling": "--s1", "LLF": "--s2", "EDF": "--s3", "FCFS-Capped": "--s4", "LP+reserve(g=0.1)": "--s5",
-               "Offline-optimal": "--s6", "LP+forecast(RandomForest)": "--s7", "LP+forecast(perfect)": "--s7", "FCFS-Uncontrolled": "--ref" };
-const PDASH = { "FCFS-Uncontrolled": [5, 4], "Offline-optimal": [2, 3], "LP+forecast(perfect)": [2, 3] };
+               "Offline-optimal": "--s6", "LP+forecast(RandomForest)": "--s7", "LP+forecast(perfect)": "--s7", "FCFS-Uncontrolled": "--ref",
+               "LP-basic": "--s1" };
+const PDASH = { "FCFS-Uncontrolled": [5, 4], "Offline-optimal": [2, 3], "LP+forecast(perfect)": [2, 3], "LP-basic": [7, 3] };
 const PNAME = { "FCFS-Uncontrolled": "Không điều khiển", "FCFS-Capped": "FCFS có giới hạn", "EDF": "EDF", "LLF": "LLF",
-                "LP-rolling": "LP cuốn chiếu", "LP+reserve(g=0.1)": "LP + dự phòng 10%", "LP+reserve(g=0.2)": "LP + dự phòng 20%",
+                "LP-rolling": "LP cuốn chiếu", "LP-basic": "LP cơ bản (không phí đỉnh, không đệm)", "LP+reserve(g=0.1)": "LP + dự phòng 10%", "LP+reserve(g=0.2)": "LP + dự phòng 20%",
                 "LP+forecast(RandomForest)": "LP + dự báo xe đến (RF)", "LP+forecast(perfect)": "LP + dự báo xe đến hoàn hảo",
                 "Offline-optimal": "Tối ưu biết trước" };
 const MCOL = { MLP: "--s1", RandomForest: "--s2", Ridge: "--s3", DecisionTree: "--s4", SeasonalNaive_24h: "--s5",
