@@ -14,6 +14,7 @@ head, els, tail = split_body(DOC.read_text(encoding="utf-8"))
 sys.path.insert(0, str(ROOT))
 from src import config as C
 from src import timeaxis as T
+from src import session_model as SM
 
 def vn(x, d=0):
     return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
@@ -354,9 +355,14 @@ set_if("Chỉ có một khoảng kiểm thử 40 ngày" if has("Chỉ có một 
 set_if("tập kiểm thử chỉ đại diện cho chế độ ít xe",
        "Dữ liệu có sự thay đổi chế độ từ 11/2018; khoảng kiểm thử chính chỉ thuộc chế độ ít xe, còn các cửa sổ ở mục 5.11 trải cả "
        "hai chế độ.")
+sa = pd.read_csv(C.DATA_PROC / "sessions.csv", parse_dates=["connect", "disconnect", "done_charging", "requested_departure"])
+sa = sa.sort_values("connect").reset_index(drop=True)
+ins = (sa.connect >= T.utc(C.SIM_START)) & (sa.connect < T.utc(C.SIM_END))
+no_hist = 100 * (SM.session_features(sa).loc[ins, "u_n"] == 0).mean()   # lúc cắm xe chưa có phiên nào đã kết thúc
 set_if("Mô hình nhu cầu từng xe cần userID",
-       f"Mô hình nhu cầu từng xe cần userID; người dùng mới hoặc ẩn danh (13% phiên trong khoảng mô phỏng) chỉ dựa vào giờ đến và "
-       f"khai báo. Kể cả khi chọn phân vị trên {C.BACKTEST_VAL_DAYS // 7} tuần, lợi ích ở một cửa sổ đơn lẻ vẫn thay đổi nhiều theo "
+       f"Mô hình nhu cầu từng xe cần userID; phiên không có lịch sử người dùng lúc cắm xe (ẩn danh hoặc người dùng mới: "
+       f"{vn(no_hist)}% phiên trong khoảng mô phỏng, riêng ẩn danh {vn(100 * sa.loc[ins, 'user_id'].isna().mean())}%) chỉ dựa vào "
+       f"giờ đến và khai báo. Kể cả khi chọn phân vị trên {C.BACKTEST_VAL_DAYS // 7} tuần, lợi ích ở một cửa sổ đơn lẻ vẫn thay đổi nhiều theo "
        "phân vị chọn được (mục 5.11). Ngay cả với dự báo này, LP vẫn sạc thiếu nhiều hơn LLF khi không biết đúng nhu cầu.")
 set_if("kết hợp LP với cơ chế an toàn kiểu LLF",
        "**Lập lịch:** chọn tham số khoảng đệm theo mức đông của trạm chứ không chỉ theo mùa giá (hè 2018 đông gấp đôi hè 2019 "
