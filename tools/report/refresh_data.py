@@ -64,9 +64,12 @@ ok = sum(c["n"] == c["expected"] for c in chunks)
 print(f"{len(s)} phiên, {len(h)} giờ, {n_months} tháng, {len(chunks)} đoạn tải ({ok} khớp)")
 
 # ------------------------------------------------------------------ tóm tắt, phạm vi
-i = find(els, "Version 1 mở rộng dữ liệu")
-m = re.search(r"\*\*\d+ tháng \([^)]*\)\*\*", markup(els[i]))
-els[i] = rewrite(els[i], [(m.group(), f"**{n_months} tháng ({vn(len(s))} phiên sạc, {vn(len(h))} giờ)**")])
+set_par(["Version 1 mở rộng dữ liệu", "mô phỏng lập lịch chạy đúng trên khoảng kiểm thử"],
+        f"Đề tài dùng **{n_months} tháng dữ liệu ({vn(len(s))} phiên sạc, {vn(len(h))} giờ)**; mô phỏng lập lịch chạy đúng trên "
+        "khoảng kiểm thử nên mọi dự báo đều là ngoài mẫu; có ba kịch bản thông tin (biết đúng, theo khai báo của người dùng, theo dự "
+        "báo nhu cầu từng xe), nghiệm tối ưu biết trước làm cận dưới, nhiều mức P_max, và biểu giá điện của nơi lấy dữ liệu (SCE "
+        "TOU-EV-4, gồm phí công suất đỉnh). Mọi mốc thời gian lưu theo giờ thực (UTC). Các kết luận được kiểm định bằng "
+        "Diebold–Mariano và bootstrap khối, rồi lặp lại trên nhiều cửa sổ kiểm thử (mục 5.10–5.11).")
 set_par("Dữ liệu: trạm sạc Caltech",
         f"Dữ liệu: trạm sạc Caltech (Pasadena, Mỹ) trong ACN-Data, {dmy(d0)} – {dmy(d1)}, toàn bộ trước giai đoạn COVID-19 "
         "(từ 03/2020 trạm gần như ngừng hoạt động). Dự báo tổng hợp toàn trạm theo giờ và dự báo nhu cầu từng xe lúc xe cắm. Lập "
@@ -91,7 +94,7 @@ other = int(log.sessions.iloc[1] - log.sessions.iloc[-1])
 set_par("phiên bị loại là bản trùng",
         f"{vn(dup)} phiên bị loại là bản trùng (các file tải chồng lên nhau, gồm dữ liệu tháng 3/2019 tải từ trước). "
         + ("Không có phiên nào bị loại vì lỗi dữ liệu. " if other == 0 else f"{vn(other)} phiên bị loại vì lỗi dữ liệu (Bảng 2). ")
-        + "Một lỗi quan trọng đã được sửa: với pandas 3.x, nếu để pandas tự đoán định dạng ngày thì phần lớn chuỗi kiểu "
+        + "Lưu ý khi đọc dữ liệu: với pandas 3.x, nếu để pandas tự đoán định dạng ngày thì phần lớn chuỗi kiểu "
           "\"Fri, 01 Jun 2018 ...\" bị đọc thành thiếu giờ và bị loại âm thầm; mã hiện dùng format=\"mixed\" để đọc từng chuỗi riêng.")
 
 # ------------------------------------------------------------------ 2.3 thống kê mô tả và hình
@@ -130,12 +133,17 @@ fig.tight_layout(); fig.savefig(C.FIGURES / "eda_distributions.png", dpi=150); p
 # ------------------------------------------------------------------ nhận xét chương 2
 pre = monthly[monthly.index < pd.Period("2018-11", "M")]
 post = monthly[monthly.index >= pd.Period("2018-11", "M")]
+set_par(["trên dữ liệu ACN-Data (trạm Caltech,"], f"trên dữ liệu ACN-Data (trạm Caltech, {d0:%m/%Y} – {d1:%m/%Y})")
+i = find(els, "Dữ liệu lấy từ ACN-Data API")
+if "viết trong version này" in markup(els[i]):
+    els[i] = rewrite(els[i], [("viết trong version này", "của đề tài")])
 set_par(["Lượng xe thay đổi theo chế độ"],
         f"**Lượng xe thay đổi theo chế độ:** từ 11/2018 số phiên mỗi tháng giảm còn khoảng {vn(100 * post.mean() / pre.mean())}% "
         f"(từ {vn(pre.min())}–{vn(pre.max())} xuống {vn(post.min())}–{vn(post.max())} phiên/tháng) và giữ ở mức đó tới "
-        f"{post.index[-1].strftime('%m/%Y')}. Đây là đặc điểm của dữ liệu thật, không phải lỗi tải; theo các tài liệu về ACN-Data, "
-        "thời điểm này trùng với việc Caltech bắt đầu thu phí sạc (cần đối chiếu nguồn trước khi trích dẫn). Hệ quả là tập huấn "
-        "luyện chứa cả hai chế độ còn tập kiểm thử chỉ nằm trong chế độ ít xe.")
+        f"{post.index[-1].strftime('%m/%Y')}. Đây là đặc điểm của dữ liệu thật, không phải lỗi tải (mọi đoạn tải đều khớp số phiên "
+        "API báo). Dữ liệu không cho biết nguyên nhân; một khả năng là trạm thay đổi chính sách (ví dụ bắt đầu thu phí sạc), nhưng "
+        "đề tài chưa tìm được nguồn xác nhận. Hệ quả là tập huấn luyện chứa cả hai chế độ còn tập kiểm thử chỉ nằm trong chế độ ít "
+        "xe.")
 set_par(["Số xe đồng thời lớn nhất là"],
         f"Số xe đồng thời lớn nhất là {stats['conc']} {'<' if stats['conc'] < stats['ports'] else '≥'} {stats['ports']} cổng, nên "
         + ("giả định \"mỗi xe có cổng riêng\" trong mô phỏng là hợp lệ." if stats["conc"] < stats["ports"] else

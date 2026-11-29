@@ -27,6 +27,7 @@ ev_charging_project/
 ├── run_04_stats.py
 ├── run_05_backtest.py
 ├── run_06_pmax_sweep.py
+├── run_07_lp_ablation.py
 ├── tools/report/        <- cập nhật số liệu trong báo cáo docs/Bao_cao_Version1.docx
 └── requirements.txt
 ```
@@ -34,7 +35,7 @@ ev_charging_project/
 ## 2. Cài đặt và chạy
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt   # Python 3.14; phiên bản thư viện cố định để tái lập đúng số trong báo cáo
 
 # đặt file JSON/CSV ACN-Data vào data/raw/ rồi chạy lần lượt:
 python run_01_preprocess.py      # -> data/processed/*.csv
@@ -43,7 +44,8 @@ python run_02b_session_model.py  # -> results/session_predictions.csv, session_m
 python run_03_schedule.py        # -> results/schedule_*.csv, figures/schedule_*.png (~3 phút, chạy song song 6 tiến trình)
 python run_05_backtest.py        # -> results/backtest_*.csv (kiểm thử nhiều giai đoạn, 18 cửa sổ, ~70 phút)
 python run_04_stats.py           # -> results/stats_*.csv (kiểm định thống kê, gồm cả gộp nhiều giai đoạn nếu đã chạy run_05)
-python run_06_pmax_sweep.py      # -> results/pmax_sweep.csv, figures/pmax_*.png (quét P_max 30–120 kW, ~20 phút)
+python run_06_pmax_sweep.py      # -> results/pmax_sweep.csv, figures/pmax_*.png (quét P_max 30–120 kW, ~5 phút)
+python run_07_lp_ablation.py     # -> results/lp_ablation.csv (thí nghiệm hàm mục tiêu LP, ~25 phút)
 python make_demo_page.py         # -> docs/demo.html
 python tools/report/update_report.py   # -> cập nhật số liệu, bảng, hình trong docs/Bao_cao_Version1.docx
 ```
@@ -154,6 +156,14 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
   mức trùng run_03 cho đúng số của run_03. Kết quả chính: khi biết đúng nhu cầu, từ 50 kW LP-rolling tự giữ đỉnh ~50 kW, rẻ
   hơn sạc không điều khiển ~36% mà vẫn sạc đủ mọi xe, còn các chiến lược khác dùng hết P_max; khi chỉ có ước lượng, LP vẫn để
   vài % xe không sạc đủ dù công suất dư (tăng `BIG_M` không đổi được), còn LLF sạc đủ mọi xe (mục 5.12 của báo cáo).
+  `python run_06_pmax_sweep.py --windows` (sau run_05) lặp phép quét ở 40/60/80/120 kW trên 18 cửa sổ
+  (`results/pmax_sweep_windows.csv`): ngoài mùa hè LP ở 120 kW vẫn tiết kiệm ~31–49%, nhưng mùa hè chỉ ~2–18% vì tham
+  số mùa hè tắt phí đỉnh trong hàm mục tiêu; LP sạc đủ ít xe hơn LLF ở mọi cửa sổ khi chỉ có ước lượng.
+* **Thí nghiệm hàm mục tiêu LP** (`run_07_lp_ablation.py`, khoảng kiểm thử chính): bật lần lượt từng thành phần
+  (chỉ tiền điện năng, chỉ phí đỉnh, cả hai, + khoảng đệm, + dự báo), đổi `BIG_M` 1–100 $/kWh, đổi tầm nhìn 4–48 giờ, và so
+  mục tiêu đỉnh từ tải dự báo với từ năng lượng xe đến thực tế. Kết quả: tiết kiệm gần như toàn bộ đến từ phí đỉnh; `BIG_M`
+  và tầm nhìn trên 12 giờ gần như không đổi kết quả; mục tiêu đỉnh dù lấy từ đâu cũng chỉ là khoảng công suất miễn phí
+  (mục 5.12 của báo cáo).
 * Kiểm tra bất biến: `python tests/test_scheduling.py` (không vượt P_max, không cấp quá nhu cầu, tối ưu biết trước ≤ LP cuốn chiếu,
   lịch sử người dùng không rò rỉ thông tin tương lai).
 
@@ -172,7 +182,7 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
 ## 7. Cập nhật báo cáo (`tools/report/`)
 
 ```
-python tools/report/update_report.py             # sau khi chạy lại run_01..run_06
+python tools/report/update_report.py             # sau khi chạy lại run_01..run_07
 python tools/report/update_report.py --no-word   # máy không có Microsoft Word
 ```
 

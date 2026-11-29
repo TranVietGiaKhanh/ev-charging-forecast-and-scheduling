@@ -89,8 +89,9 @@ fval = {i_: (B("LP-rolling so với LP-rolling-nofc", f"{C.TARIFF}, {i_}, 40 kW"
            B("LP-rolling so với LP-rolling-nofc", f"{C.TARIFF}, {i_}, 40 kW", "% tiết kiệm chi phí")) for i_ in C.INFO_SCENARIOS}
 def fv_one(i_):
     u, c = fval[i_]
-    return (f"{i_}: kWh thiếu {'giảm' if u.estimate >= 0 else 'tăng'} {vn(abs(u.estimate), 1)} kWh"
-            f"{'' if u.significant_95 == 'có' else ' (không có ý nghĩa)'}, chi phí {'giảm' if c.estimate >= 0 else 'tăng'} "
+    return (f"{i_}: " + ("kWh thiếu không đổi" if abs(u.estimate) < 0.05 else
+                         f"kWh thiếu {'giảm' if u.estimate >= 0 else 'tăng'} {vn(abs(u.estimate), 1)} kWh"
+                         f"{'' if u.significant_95 == 'có' else ' (không có ý nghĩa)'}") + f", chi phí {'giảm' if c.estimate >= 0 else 'tăng'} "
             f"{vn(abs(c.estimate), 2)}%{'' if c.significant_95 == 'có' else ' (không có ý nghĩa)'}")
 fv_txt = "; ".join(fv_one(i_) for i_ in C.INFO_SCENARIOS)
 low = [g(i_, p, pol, "unmet_energy_kWh") for i_ in ("oracle", "declared", "predicted") for p in (20, 25)
@@ -105,6 +106,9 @@ eL, dL, tL = dem["LP-rolling"]
 dshare = 100 * dU / tU
 dcut = 100 * (dU - dL) / dU
 ecut = 100 * (eU - eL) / eU
+dem_txt = (f"ở 40 kW, phí đỉnh trong hàm mục tiêu không cắt thêm được gì (LP-rolling cũng cắt {vn(dcut)}%) vì giới hạn đã chặn "
+           "đỉnh; tác dụng của nó chỉ thấy khi giới hạn lỏng (mục 5.12)" if abs(dcut - 100 * (dU - dem["FCFS-Capped"][1]) / dU) < 0.5
+           else f"LP-rolling, có phí đỉnh trong hàm mục tiêu, cắt {vn(dcut)}%")
 win = next(s for s in TF["seasons"] if pd.Timestamp(C.SIM_START).month in s["months"])
 wpr = dict(zip(win["weekday_start_h"], win["weekday_price"]))
 past = ses[ses.disconnect < T.utc(C.SIM_START)]
@@ -127,6 +131,28 @@ ccut = 100 * (dU - dC) / dU                                   # phần phí đ�
 de = 100 * (eL - eU) / eU                                     # thay đổi tiền điện năng của LP so với không điều khiển (+ = đắt hơn)
 e_txt = (f"đổi lại tiền điện năng tăng {vn(de, 1)}%" if de > 0.05 else
          f"đồng thời giảm {vn(-de, 1)}% tiền điện năng" if de < -0.05 else "tiền điện năng gần như không đổi")
+e2_txt = ("So với sạc không điều khiển, tiền điện năng của LP-rolling " +
+          (f"tăng {vn(de, 1)}%" if de > 0.05 else f"giảm {vn(-de, 1)}%" if de < -0.05 else "gần như không đổi"))
+# phần tiết kiệm ở 40 kW chủ yếu do giới hạn công suất: so với FCFS-Capped; phần của riêng LP: khi giới hạn lỏng (run_06)
+sav_cap, un_cap = g("oracle", 40, "FCFS-Capped", "cost_saving_vs_uncontrolled_%"), g("oracle", 40, "FCFS-Capped", "unmet_energy_kWh")
+un_lp = g("oracle", 40, "LP-rolling", "unmet_energy_kWh")
+sw = pd.read_csv(R / "pmax_sweep.csv")
+sw_hi = sw[(sw["info"] == "oracle") & (sw.p_max_kW == sw.p_max_kW.max())].set_index("policy")
+sav_lp_hi = float(sw_hi.loc["LP-rolling", "cost_saving_vs_uncontrolled_%"])
+full_lp_hi = float(sw_hi.loc["LP-rolling", "pct_sessions_fully_charged"])
+wd = pd.read_csv(R / "pmax_sweep_windows.csv")
+SUMMER = next(s["months"] for s in TF["seasons"] if 7 in s["months"])
+wd["summer"] = wd.window.map({a: any(m in SUMMER for m in pd.date_range(a, pd.Timestamp(b) - pd.Timedelta(days=1)).month)
+                              for a, b in C.BACKTEST_WINDOWS})
+wsv = wd[(wd["info"] == "oracle") & (wd.policy == "LP-rolling") & (wd.p_max_kW == wd.p_max_kW.max())]
+wrng = lambda s: f"{vn(s.min(), 1)}–{vn(s.max(), 1)}"
+cap_txt = (f" Ở 40 kW, chỉ riêng việc giới hạn công suất (FCFS-Capped) đã tiết kiệm {vn(sav_cap, 1)}% nhưng sạc thiếu "
+           f"{vn(un_cap)} kWh; đóng góp riêng của LP là "
+           + ("không sạc thiếu kWh nào" if un_lp < 0.05 else f"chỉ sạc thiếu {vn(un_lp, 1)} kWh") + ", và khi giới hạn lỏng "
+           f"({vn(sw.p_max_kW.max())} kW) LP vẫn tiết kiệm {vn(sav_lp_hi, 1)}% với {vn(full_lp_hi)}% xe sạc đủ; trên "
+           f"{wd.window.nunique()} cửa sổ, mức này là {wrng(wsv[~wsv.summer]['cost_saving_vs_uncontrolled_%'])}% ngoài mùa hè nhưng "
+           f"chỉ {wrng(wsv[wsv.summer]['cost_saving_vs_uncontrolled_%'])}% ở mùa hè, vì tham số mùa hè tắt phí đỉnh trong hàm mục "
+           "tiêu (mục 5.12).")
 sav_off, peakO = g("oracle", 40, "Offline-optimal", "cost_saving_vs_uncontrolled_%"), g("oracle", 40, "Offline-optimal", "peak_load_kW")
 off_txt = (f" Tối ưu biết trước tiết kiệm {vn(sav_off, 1)}% vì biết trước cả tháng nên giữ đỉnh tháng ở {vn(peakO, 1)} kW thay vì "
            "chạm 40 kW." if sav_off - sav > 1 and peakO < 39.5 else "")
@@ -155,19 +181,20 @@ set_par("Lập lịch: khi biết đúng nhu cầu",
         + (f"**đạt đúng nghiệm tối ưu biết trước** ở P_max = {rng(eq)} kW" if eq else
            f"**gần nghiệm tối ưu biết trước về năng lượng** (thiếu thêm tối đa {vn(maxgap, 1)} kWh trong 40 ngày)") +
         f" và tiết kiệm {vn(sav, 1)}% chi phí điện (gồm phí công suất đỉnh) so với sạc không điều khiển, đồng thời giữ đỉnh tải "
-        f"≤ 40 kW (so với {vn(peakU, 1)} kW). KTC 95% của mức tiết kiệm: {vn(bs.CI95_low, 1)} – {vn(bs.CI95_high, 1)}%." + off_txt)
+        f"≤ 40 kW (so với {vn(peakU, 1)} kW). KTC 95% của mức tiết kiệm: {vn(bs.CI95_low, 1)} – {vn(bs.CI95_high, 1)}%." + cap_txt
+        + off_txt)
 set_par("Khi chỉ có thông tin khai báo (sai lệch lớn)",
         f"Khi chỉ có thông tin khai báo (sai lệch lớn), LP-rolling {'vẫn rẻ nhất nhưng ' if dl_cheapest else ''}đáp ứng "
         f"{vn(dl_served, 2)}% năng lượng, thấp hơn LLF ({vn(llf_served, 2)}%) — chất lượng thông tin đầu vào quyết định lợi ích "
         "của tối ưu hóa.")
-set_par("Dự báo nhu cầu từng xe (mới)",
-        f"Dự báo nhu cầu từng xe (mới): sai số kWh giảm từ {vn(m_decl.MAE_kWh, 2)} (khai báo) xuống {vn(m_med.MAE_kWh, 2)} kWh; "
+set_par(["Dự báo nhu cầu từng xe (mới)", "Dự báo nhu cầu từng xe: sai số"],
+        f"Dự báo nhu cầu từng xe: sai số kWh giảm từ {vn(m_decl.MAE_kWh, 2)} (khai báo) xuống {vn(m_med.MAE_kWh, 2)} kWh; "
         f"nhờ đó LP-rolling ở 40 kW sạc thiếu {vn(u_pr, 1)} kWh thay vì {vn(u_dl, 1)} kWh (giảm {vn(red.estimate)}%)"
         + (f" và rẻ hơn ({usd(c_pr)} so với {usd(c_dl)}/kWh)" if c_pr < c_dl else "")
         + red_txt)
 set_par("Phí công suất đỉnh chiếm",
         f"Phí công suất đỉnh chiếm {vn(dshare)}% hóa đơn khi sạc không điều khiển. Chỉ riêng giới hạn trạm ở 40 kW đã cắt "
-        f"{vn(ccut)}% phí này; LP-rolling, có phí đỉnh trong hàm mục tiêu, cắt {vn(dcut)}%, {e_txt} so với sạc không điều khiển.")
+        f"{vn(ccut)}% phí này; {dem_txt}. {e2_txt}.")
 set_par(["Dự báo số xe đến chỉ có ích", "Dự báo số xe đến và tải trạm giúp LP"],
         f"Dự báo số xe đến và tải trạm giúp LP ít: so với cùng LP không dùng dự báo, ở 40 kW {fv_txt} (mục 5.9).")
 set_par("Mô phỏng và so sánh các chiến lược lập lịch sạc dưới giới hạn",
@@ -212,8 +239,8 @@ for r in rows_of(els[i]):
                                                "rời; dùng dự báo Random Forest để bật khoảng đệm và đặt mục tiêu đỉnh "
                                                "(dưới đây)"]), 1)
     if cells(r)[0] == "LP-basic":
-        els[i] = els[i].replace(r, set_row(r, ["LP-basic", "LP-rolling bản đầu: chỉ tiền điện năng, không phí đỉnh, không khoảng "
-                                               "đệm (để đo tác dụng của hai cải tiến)"]), 1)
+        els[i] = els[i].replace(r, set_row(r, ["LP-basic", "LP chỉ tối thiểu tiền điện năng: không phí đỉnh, không khoảng đệm "
+                                               "(mốc để đo tác dụng của hai thành phần này)"]), 1)
 for r in rows_of(els[i]):
     if cells(r)[0] == NF:
         els[i] = els[i].replace(r, set_row(r, [NF, "đúng LP-rolling nhưng không dùng dự báo (khoảng đệm luôn bật, không mục tiêu "
@@ -241,9 +268,30 @@ set_par("với Δt = 0,25 giờ",
         f"max(Z_m, α·L̂_max) là đã trả, với L̂_max là tải dự báo lớn nhất trong tầm nhìn và α = {vn(C.LP_PEAK_ALPHA or 0, 1)}. Ba "
         "tham số được chọn trên 25/01–21/03/2019 với dự báo ngoài mẫu của kiểm thử nhiều giai đoạn (tools/tune_lp_forecast.py).")
 
+i = find(els, "Đề tài xây dựng một quy trình hoàn chỉnh")
+if "LP có chừa công suất dự phòng theo dự báo" in markup(els[i]):
+    els[i] = rewrite(els[i], [("LP có chừa công suất dự phòng theo dự báo", "LP-rolling có và không dùng dự báo")])
+i = find(els, "Mục 5.5 cho thấy thông tin sai")
+if "Vì vậy bản cập nhật bổ sung mô hình dự báo" in markup(els[i]):
+    els[i] = rewrite(els[i], [("Vì vậy bản cập nhật bổ sung mô hình dự báo", "Vì vậy đề tài xây dựng mô hình dự báo")])
+i = find(els, "Dự báo: thêm HistGradientBoosting")
+if " để làm dự phòng" in markup(els[i]):
+    els[i] = rewrite(els[i], [(" để làm dự phòng", "")])
+set_par(["Kỹ thuật: cố định phiên bản thư viện", "Kỹ thuật: một script"], "Kỹ thuật: một script chạy toàn bộ pipeline bằng một lệnh.")
 i = find(els, "Khoảng mô phỏng: đúng khoảng kiểm thử")
-if "dự báo dùng cho LP+reserve" in markup(els[i]):
-    els[i] = rewrite(els[i], [("dự báo dùng cho LP+reserve", "dự báo LP-rolling dùng")])
+if "Nhờ vậy dự báo LP-rolling dùng luôn là ngoài mẫu" in markup(els[i]):
+    els[i] = rewrite(els[i], [("Nhờ vậy dự báo LP-rolling dùng luôn là ngoài mẫu", "Nhờ vậy, dự báo mà LP-rolling dùng luôn là ngoài mẫu")])
+m = re.search(r" \(bản trước mô phỏng tháng 3/2019[^)]*\)", markup(els[i]))
+if m:
+    els[i] = rewrite(els[i], [(m.group(), "")])
+drop(["Kết quả version 1 không so sánh trực tiếp được với bản trước"])
+i = find(els, "kWh cần và thời gian đỗ do mô hình học máy dự báo ngay lúc xe cắm")
+if "**predicted** (mới):" in markup(els[i]):
+    els[i] = rewrite(els[i], [("**predicted** (mới):", "**predicted**:")])
+i = find(els, "bước 15 phút đầu và cuối của mỗi phiên thường chỉ có xe một phần thời gian")
+m = re.search(r" Bản trước làm tròn ra cả bước[^;]*; mọi kết quả trong báo cáo đã được tính lại sau khi sửa\.", markup(els[i]))
+if m:
+    els[i] = rewrite(els[i], [(m.group(), "")])
 
 # ------------------------------------------------------------------ 5.5, 5.6
 set_par("Bảng 10.", f"Bảng 10. So sánh chiến lược ở P_max = 40 kW ({TF['name']}; chi phí gồm phí công suất đỉnh)")
@@ -276,8 +324,9 @@ retable("Bảng 12.", ["Chiến lược", "Tiền điện năng", "Phí công su
         [[pol, money(e), money(d), money(t), vn(100 * (1 - t / tU), 2) + "%"] for pol, (e, d, t) in dem.items()])
 txt57 = (f"Phí công suất đỉnh chiếm {vn(dshare)}% hóa đơn khi sạc không điều khiển, vì đỉnh tải lên tới {vn(peakU, 1)} kW. Mọi "
          f"chiến lược có giới hạn 40 kW cắt phí này ít nhất {vn(ccut)}%; đây là phần tiết kiệm lớn nhất và không cần biết giá theo "
-         f"giờ. LP-rolling đưa phí đỉnh vào hàm mục tiêu nên cắt được {vn(dcut)}% (LP-basic: {vn(100 * (dU - dem['LP-basic'][1]) / dU)}%), "
-         f"{e_txt} so với sạc không điều khiển. Mùa đông chênh lệch giá theo giờ thấp ({usd(wpr[12])} so với {usd(wpr[8])}/kWh) "
+         f"giờ. {dem_txt[0].upper() + dem_txt[1:]}"
+         + ("" if "không cắt thêm" in dem_txt else f" (LP-basic: {vn(100 * (dU - dem['LP-basic'][1]) / dU)}%)") + ". "
+         f"{e2_txt}. Mùa đông chênh lệch giá theo giờ thấp ({usd(wpr[12])} so với {usd(wpr[8])}/kWh) "
          f"nên dời tải khỏi 12–18 giờ gần như không có lợi; mùa hè, khi giá cao điểm {usd(pz(su, 12))}/kWh gấp gần 3 lần giờ "
          "bình thường, được xét ở mục 5.11. Vì phí đỉnh tỷ lệ với P_max, giới hạn thấp hơn "
          f"làm chi phí mỗi kWh giảm (LP: {usd(g('oracle', 20, 'LP-rolling', 'cost_per_kWh_USD'))} ở 20 kW so với "
@@ -334,7 +383,7 @@ set_par(["5.9. Đưa dự báo số xe đến vào LP", "5.9. Giá trị của d
 set_par(["LP+reserve (mục 5.4) dùng dự báo", "Để đo giá trị của dự báo"],
         "Để đo giá trị của dự báo, cùng một LP được chạy hai lần: LP-rolling dùng dự báo Random Forest ngoài mẫu để bật khoảng "
         "đệm chống dồn tải và đặt mục tiêu đỉnh tháng (mục 5.4), còn LP-rolling-nofc không dùng dự báo (khoảng đệm luôn bật, không "
-        "mục tiêu đỉnh). Các phiên bản trước còn thử hai cách khác: chừa công suất dự phòng ở các giờ dự báo đông xe (LP+reserve) "
+        "mục tiêu đỉnh). Đề tài cũng đã thử hai cách khác: chừa công suất dự phòng ở các giờ dự báo đông xe (LP+reserve) "
         "và thêm “xe ảo” từ dự báo số xe đến vào LP (LP+forecast). Cả hai chỉ có tác dụng nhỏ, không ổn định, và xe ảo còn làm tăng "
         "đỉnh khi giới hạn công suất lỏng, nên đã được bỏ khỏi mô hình chính.")
 drop(["Có hai phiên bản: dùng dự báo Random Forest ngoài mẫu", "Ở kịch bản declared và predicted, LP+forecast"])
@@ -371,7 +420,9 @@ retable("Bảng 17.", ["Kết luận được kiểm định (“giảm thiếu�
                      "Số ngày khác nhau", "Có ý nghĩa?"], rows17)
 set_par("Kết luận vững nhất ở khoảng kiểm thử chính",
         f"Kết luận vững nhất ở khoảng kiểm thử chính là LP tiết kiệm chi phí so với sạc không điều khiển ({vn(sav, 1)}%, KTC "
-        f"{vn(bs.CI95_low, 1)} – {vn(bs.CI95_high, 1)}%) và LLF sạc thiếu ít hơn LP khi chỉ có thông tin dự báo. Dự báo nhu cầu "
+        f"{vn(bs.CI95_low, 1)} – {vn(bs.CI95_high, 1)}%) và LLF sạc thiếu ít hơn LP khi chỉ có thông tin dự báo. Phần lớn mức "
+        f"tiết kiệm ở 40 kW đến từ giới hạn công suất (FCFS-Capped: {vn(sav_cap, 1)}%, nhưng thiếu {vn(un_cap)} kWh); LP thêm "
+        "vào việc sạc đủ cho xe khi biết đúng nhu cầu. Dự báo nhu cầu "
         f"từng xe giảm kWh thiếu của LP {pred_sig_txt} (ở 40 kW: {vn(red.estimate)}%, KTC {vn(red.CI95_low)} – {vn(red.CI95_high)}%). "
         f"{lb_txt} Dùng dự báo số xe đến và tải trong LP (so với không dùng, 40 kW): {fv_txt}.")
 set_par("Giới hạn: bootstrap",
@@ -453,13 +504,13 @@ set_par(["LP-rolling gần như tối ưu khi có thông tin đúng", "LP-rollin
             "và vẫn để đỉnh chạm P_max." if off_txt else "")), s0)
 set_par("Phí công suất đỉnh là phần tiết kiệm lớn nhất",
         f"**Phí công suất đỉnh là phần tiết kiệm lớn nhất.** Giới hạn trạm ở 40 kW cắt {vn(ccut)}% phí công suất đỉnh, vốn chiếm "
-        f"{vn(dshare)}% hóa đơn khi sạc không điều khiển; mọi chiến lược có giới hạn đều đạt được phần này. Đưa phí đỉnh vào hàm "
-        f"mục tiêu giúp LP-rolling cắt {vn(dcut)}%, {e_txt}; mùa đông chênh lệch giá theo giờ thấp nên dời tải gần như không đem "
+        f"{vn(dshare)}% hóa đơn khi sạc không điều khiển; mọi chiến lược có giới hạn đều đạt được phần này. "
+        f"{dem_txt[0].upper() + dem_txt[1:]}. {e2_txt}; mùa đông chênh lệch giá theo giờ thấp nên dời tải gần như không đem "
         "lại gì, còn mùa hè xem mục 5.11.", s0)
 set_par(["Dự báo số xe đến chỉ có giá trị trong một số điều kiện", "Dự báo số xe đến và tải trạm có giá trị nhỏ"],
         f"**Dự báo số xe đến và tải trạm có giá trị nhỏ với LP.** So với cùng LP không dùng dự báo, ở 40 kW {fv_txt}. Phần lợi "
-        "chủ yếu là ít kWh thiếu hơn khi thông tin về từng xe sai, đổi bằng phí đỉnh; chừa công suất dự phòng và “xe ảo” (đã thử ở "
-        "các bản trước) cũng không hơn. Điểm nghẽn là ước lượng nhu cầu của từng xe (mục 5.8, 5.12).", s0)
+        "chủ yếu là ít kWh thiếu hơn khi thông tin về từng xe sai, đổi bằng phí đỉnh; chừa công suất dự phòng và “xe ảo” (cũng đã "
+        "thử) không hơn. Điểm nghẽn là ước lượng nhu cầu của từng xe (mục 5.8, 5.12).", s0)
 set_par("P_max dưới 30 kW là không đủ",
         f"**P_max dưới 30 kW là không đủ** cho lượng xe của giai đoạn kiểm thử: ở 20–25 kW, mọi chiến lược có giới hạn đều thiếu từ "
         f"{vn(min(low))} đến {vn(max(low))} kWh. Chỉ số % tiết kiệm của FCFS-Capped ở P_max thấp trông cao chỉ vì nó cấp ít năng "

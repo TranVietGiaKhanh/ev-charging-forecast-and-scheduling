@@ -339,12 +339,12 @@ function drawSched() {
   const off = row("main", st.info, st.pmax, "Offline-optimal");
   const fc = row("main", st.info, st.pmax, "LP-rolling-nofc");
   const unm = (r) => nf(Math.max(0, r.unmet_energy_kWh), 1);
-  const fcTxt = fc ? ` Bỏ phần dùng dự báo khỏi LP: thiếu ${unm(lp)} → ${unm(fc)} kWh.` : "";
+  const fcTxt = fc ? ` So với cùng LP không dùng dự báo: thiếu ${unm(fc)} → ${unm(lp)} kWh, chi phí ${usd(fc.cost_per_kWh_USD)} → ${usd(lp.cost_per_kWh_USD)}/kWh.` : "";
   const dl = row("main", "declared", st.pmax, "LP-rolling"), SM = D.session_metrics;
   if (st.info === "oracle") {
     $("s-insight").innerHTML = `Khi biết đúng kWh cần và giờ rời, <b>LP cuốn chiếu đạt ${usd(lp.cost_per_kWh_USD)}/kWh, so với ${usd(off.cost_per_kWh_USD)}/kWh của nghiệm tối ưu biết trước</b>, dù không biết trước xe nào sẽ đến. Xe đỗ trung bình 5–6 giờ nhưng chỉ cần 1–2 giờ để sạc đủ, nên còn nhiều thời gian để dời việc sạc khỏi giờ cao điểm.` +
       (lp.unmet_energy_kWh - off.unmet_energy_kWh < 1
-        ? ` Ở mức P_max này LP đã đạt tối ưu, nên dự báo xe đến không còn gì để cải thiện; chọn 20–30 kW để thấy tác dụng của dự báo.`
+        ? ` Ở mức P_max này LP không sạc thiếu kWh nào; phần còn cách tối ưu biết trước là chi phí, vì LP không biết trước đỉnh của cả tháng.` + fcTxt
         : ` Khoảng cách tới tối ưu biết trước (LP thiếu ${unm(lp)} kWh, tối ưu thiếu ${unm(off)} kWh) là <b>mức lợi tối đa mà bất kỳ dự báo xe đến nào có thể mang lại</b>.` + fcTxt);
   } else if (st.info === "declared") {
     $("s-insight").innerHTML = `Khi chỉ có thông tin khai báo (trên cả năm dữ liệu, kWh khai báo gấp ~1,67 lần thực tế và 57% lệch giờ rời quá 1 giờ), LP vẫn rẻ nhất nhưng <b>chỉ đáp ứng ${nf(lp.pct_energy_served, 2)}% năng lượng, so với ${nf(llf.pct_energy_served, 2)}% của LLF</b>: LP tin xe ở lâu nên hoãn việc sạc, trong khi nhiều xe rời sớm. Tối ưu hóa chỉ phát huy khi thông tin đầu vào tốt.`;

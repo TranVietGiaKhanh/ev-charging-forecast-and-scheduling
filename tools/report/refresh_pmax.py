@@ -30,8 +30,8 @@ if any(HEAD in ptext(e) for e in els if 'w:val="TOC' not in e):
     del els[a:find(els, "Nhận xét", a)]
 i_nx = find(els, "Nhận xét", find(els, "5.11. Kiểm thử nhiều giai đoạn"))
 els[i_nx] = para(els[i_nx], "5.13. Nhận xét")
-for key, cap in [("Danh sách công việc đã thực hiện", "Bảng 21. Danh sách công việc đã thực hiện"),
-                 ("Tham số trong src/config.py", "Bảng 22. Tham số trong src/config.py")]:
+for key, cap in [("Danh sách công việc đã thực hiện", "Bảng 23. Danh sách công việc đã thực hiện"),
+                 ("Tham số trong src/config.py", "Bảng 24. Tham số trong src/config.py")]:
     i = next(j for j, e in enumerate(els) if 'w:val="TOC' not in e and ptext(e).startswith("Bảng") and key in ptext(e))
     els[i] = para(els[i], cap)
 
@@ -115,6 +115,97 @@ rows = [[vn(p)] + [f"{usd(v('oracle', q, p, 'total_cost_USD'))} / {vn(v('oracle'
            for q in ["LLF", "LP-rolling"]] for p in ps]
 tbl = table(T_tbl, ["P_max (kW)", "FCFS-Capped", "LLF", "LP-basic", "LP-rolling", "LLF (predicted)", "LP-rolling (predicted)"], rows)
 sav_txt = rr(100 * (1 - lp_hi / unc), 1)
+
+# ------------------------------------------------------------------ các thí nghiệm với hàm mục tiêu LP (run_07_lp_ablation.py)
+ab = pd.read_csv(ROOT / "results" / "lp_ablation.csv")
+ah = float(ab.p_max_kW.max())
+abv = lambda e, var, info, p, c: float(ab[(ab.experiment == e) & (ab.variant == var) & (ab["info"] == info) & (ab.p_max_kW == p)][c].iloc[0])
+OBJV = list(ab[ab.experiment == "objective"].variant.drop_duplicates())
+o_ = lambda var, info, c: abv("objective", var, info, ah, c)
+t21 = table(T_tbl, ["Hàm mục tiêu LP", "oracle: chi phí", "oracle: đỉnh (kW)", "oracle: tiền điện năng", "predicted: chi phí",
+                    "predicted: thiếu (kWh)", "predicted: % xe sạc đủ"],
+            [[var, usd(o_(var, "oracle", "total_cost_USD")), vn(o_(var, "oracle", "peak_load_kW"), 1),
+              usd(o_(var, "oracle", "energy_cost_USD")), usd(o_(var, "predicted", "total_cost_USD")),
+              vn(o_(var, "predicted", "unmet_energy_kWh")), vn(o_(var, "predicted", "pct_sessions_fully_charged"), 1) + "%"] for var in OBJV])
+e_rng = [o_(var, "oracle", "energy_cost_USD") for var in OBJV]
+bmg = ab[ab.experiment == "big_m"].groupby(["info", "p_max_kW"]).agg(c=("total_cost_USD", lambda s: s.max() - s.min()),
+                                                                       u=("unmet_energy_kWh", lambda s: s.max() - s.min()))
+bm_lo, bm_hi = ab[ab.experiment == "big_m"].BIG_M.min(), ab[ab.experiment == "big_m"].BIG_M.max()
+bu_k = bmg.u.idxmax()                                       # cấu hình có kWh thiếu lệch nhiều nhất theo BIG_M
+bu_s = ab[(ab.experiment == "big_m") & (ab["info"] == bu_k[0]) & (ab.p_max_kW == bu_k[1])].sort_values("BIG_M").unmet_energy_kWh
+bu_mono = bu_s.is_monotonic_decreasing
+hz = ab[ab.experiment == "horizon"]
+hz_long = hz[hz.horizon_h >= 12].groupby(["info", "p_max_kW"]).agg(c=("total_cost_USD", lambda s: s.max() - s.min()),
+                                                                     u=("unmet_energy_kWh", lambda s: s.max() - s.min()))
+h_ = lambda h, info, c: float(hz[(hz.horizon_h == h) & (hz["info"] == info) & (hz.p_max_kW == ah)][c].iloc[0])
+ptg = ab[ab.experiment == "peak_target"]
+pt_obj = ptg.groupby("variant", sort=False).objective_USD.sum()
+pt_ = lambda var, c: abv("peak_target", var, "oracle", ah, c)
+cur, best_pt = "0,8 × tải dự báo (hiện tại)", pt_obj.idxmin()
+# ------------------------------------------------------------------ lặp phép quét trên 18 cửa sổ (run_06_pmax_sweep.py --windows)
+wd = pd.read_csv(ROOT / "results" / "pmax_sweep_windows.csv")
+SUMMER = next(s["months"] for s in C.TARIFFS[C.TARIFF]["seasons"] if 7 in s["months"])
+WEND = dict(C.BACKTEST_WINDOWS)
+is_sum = {a: any(m in SUMMER for m in pd.date_range(a, pd.Timestamp(b) - pd.Timedelta(days=1)).month) for a, b in WEND.items()}
+wlo, whi = float(wd.p_max_kW.min()), float(wd.p_max_kW.max())
+wv = lambda w, info, pol, p, c: float(wd[(wd.window == w) & (wd["info"] == info) & (wd.policy == pol) & (wd.p_max_kW == p)][c].iloc[0])
+WS = [w for w in WEND if is_sum[w]]; WN = [w for w in WEND if not is_sum[w]]
+sav_w = lambda ws, pol="LP-rolling", p=whi: [wv(w, "oracle", pol, p, "cost_saving_vs_uncontrolled_%") for w in ws]
+full_w = lambda ws, pol: [wv(w, "predicted", pol, whi, "pct_sessions_fully_charged") for w in ws]
+lp_worse = sum(wv(w, "predicted", "LP-rolling", whi, "pct_sessions_fully_charged") < wv(w, "predicted", "LLF", whi, "pct_sessions_fully_charged")
+               for w in WEND)
+dfm = lambda a: pd.Timestamp(a).strftime("%d/%m/%y")
+t_w = table(T_tbl, ["Cửa sổ", f"LP-rolling, {vn(wlo)} kW", f"LP-rolling, {vn(whi)} kW", f"LP-basic, {vn(whi)} kW",
+                    f"LLF, {vn(whi)} kW", f"LP-rolling: % xe sạc đủ ({vn(whi)} kW)", f"LLF: % xe sạc đủ ({vn(whi)} kW)"],
+            [[f"{dfm(w)} – {dfm(pd.Timestamp(WEND[w]) - pd.Timedelta(days=1))}" + ("*" if is_sum[w] else "")]
+             + [vn(wv(w, "oracle", pol, p, "cost_saving_vs_uncontrolled_%"), 1) + "%"
+                for pol, p in (("LP-rolling", wlo), ("LP-rolling", whi), ("LP-basic", whi), ("LLF", whi))]
+             + [vn(wv(w, "predicted", pol, whi, "pct_sessions_fully_charged"), 1) + "%" for pol in ("LP-rolling", "LLF")]
+             for w in WEND])
+win_sec = [
+    P(f"**Lặp trên {len(WEND)} cửa sổ** (run_06_pmax_sweep.py --windows; P_max {', '.join(vn(p) for p in sorted(wd.p_max_kW.unique()))} "
+      "kW; kịch bản oracle và predicted; dùng lại dự báo và phân vị mà mục 5.11 đã chọn cho từng cửa sổ, các mức trùng cho đúng "
+      f"số của mục 5.11). Kết luận “LP rẻ hơn khi giới hạn lỏng” chỉ đúng ngoài mùa hè: ở {vn(whi)} kW, LP-rolling tiết kiệm "
+      f"{rr(sav_w(WN), 1)}% so với sạc không điều khiển ở {len(WN)} cửa sổ ngoài mùa hè, nhưng chỉ {rr(sav_w(WS), 1)}% ở {len(WS)} "
+      "cửa sổ có ngày mùa hè. Mùa hè LP tắt phí đỉnh trong hàm mục tiêu (tham số chọn trên hè 2018 ở P_max 60 và 80 kW, mục 5.11), "
+      f"nên khi không bị giới hạn nó dùng hết công suất như LP-basic ({rr(sav_w(WS, 'LP-basic'), 1)}%); khi đó chính giới hạn công "
+      f"suất mới giữ phí đỉnh (ở {vn(wlo)} kW mùa hè LP tiết kiệm {rr(sav_w(WS, 'LP-rolling', wlo), 1)}%). Về chất lượng phục vụ, "
+      f"kết quả của khoảng kiểm thử chính lặp lại ở mọi giai đoạn: với thông tin dự báo, ở {vn(whi)} kW LP-rolling chỉ sạc đủ "
+      f"{rr(full_w(WEND, 'LP-rolling'), 1)}% số xe, thấp hơn LLF ({rr(full_w(WEND, 'LLF'), 1)}%) ở {lp_worse}/{len(WEND)} cửa sổ."),
+    CAP(f"Bảng 21. Lặp phép quét trên {len(WEND)} cửa sổ: % tiết kiệm so với sạc không điều khiển (kịch bản oracle) và % xe sạc đủ "
+        "trước giờ rời (kịch bản predicted); * = có ngày mùa hè"), t_w, T_spacer,
+]
+ab_sec = [
+    P(f"**Thành phần nào của hàm mục tiêu tạo ra kết quả** (run_07_lp_ablation.py, khoảng kiểm thử chính, {vn(ah)} kW để giới "
+      "hạn không che mất tác dụng). Bảng 22 bật lần lượt từng thành phần. Chỉ tối thiểu tiền điện năng (= LP-basic) gần như không "
+      f"tiết kiệm gì so với sạc không điều khiển ({usd(o_(OBJV[0], 'oracle', 'total_cost_USD'))} so với {usd(unc)}); chỉ tối thiểu "
+      f"công suất đỉnh đã cho {usd(o_(OBJV[1], 'oracle', 'total_cost_USD'))}, gần bằng cả hai cộng lại "
+      f"({usd(o_(OBJV[2], 'oracle', 'total_cost_USD'))}). Tiền điện năng chỉ dao động {usd(min(e_rng))}–{usd(max(e_rng))} giữa các "
+      "phương án: ở khoảng kiểm thử (mùa đông) gần như toàn bộ phần tiết kiệm đến từ phí công suất đỉnh. Khi chỉ có ước lượng, "
+      f"ghép điện năng với đỉnh làm kWh thiếu tăng lên {vn(o_(OBJV[2], 'predicted', 'unmet_energy_kWh'))} kWh; khoảng đệm là phần sửa "
+      f"chính ({vn(o_(OBJV[3], 'predicted', 'unmet_energy_kWh'))} kWh), dự báo giảm thêm một ít "
+      f"({vn(o_(OBJV[4], 'predicted', 'unmet_energy_kWh'))} kWh) nhưng làm chi phí oracle tăng."),
+    CAP(f"Bảng 22. Tác dụng của từng thành phần trong hàm mục tiêu LP-rolling (khoảng kiểm thử chính, P_max = {vn(ah)} kW)"), t21, T_spacer,
+    P(f"**Mức phạt kWh thiếu và tầm nhìn.** Đổi BIG_M từ {vn(bm_lo)} đến {vn(bm_hi)} $/kWh (P_max 30, 40, {vn(ah)} kW; oracle và "
+      f"predicted) chỉ làm chi phí lệch tối đa {usd(bmg.c.max())}; kWh thiếu lệch nhiều nhất {vn(bmg.u.max(), 1)} kWh ở {bu_k[0]} "
+      f"{vn(bu_k[1])} kW, trên tổng khoảng {vn(bu_s.mean())} kWh thiếu"
+      + ("" if bu_mono else " và không giảm đều khi tăng mức phạt") + ": ngay cả "
+      f"{vn(bm_lo)} $/kWh vẫn lớn hơn mọi giá điện, nên mức phạt không phải là thứ quyết định việc sạc đủ. LP-rolling đã là điều "
+      "khiển dự báo (MPC): mỗi 15 phút lập lại kế hoạch với trạng thái mới; đổi tầm nhìn chỉ là đổi tham số. Tầm nhìn 12, 24 hay "
+      f"48 giờ cho kết quả " + ("giống hệt" if hz_long.c.max() < 0.5 and hz_long.u.max() < 0.05 else
+                              f"gần như giống hệt (chênh tối đa {usd(hz_long.c.max())} và {vn(hz_long.u.max(), 1)} kWh)") + " vì hầu hết xe đỗ "
+      f"dưới 12 giờ. Tầm nhìn 4 giờ làm LP sạc sớm hơn: ở predicted {vn(ah)} kW kWh thiếu giảm từ "
+      f"{vn(h_(24, 'predicted', 'unmet_energy_kWh'))} xuống {vn(h_(4, 'predicted', 'unmet_energy_kWh'))} nhưng chi phí tăng từ "
+      f"{usd(h_(24, 'predicted', 'total_cost_USD'))} lên {usd(h_(4, 'predicted', 'total_cost_USD'))}."),
+    P(f"**Mục tiêu đỉnh lấy từ đâu.** Thay tải dự báo (tải khi sạc không điều khiển) bằng tải nếu mỗi xe sạc đều trong thời gian "
+      "đỗ, tính từ kWh xe đến thực tế (tức là cận trên của mọi dự báo năng lượng), cũng không tốt hơn: tổng mục tiêu (hóa đơn + "
+      f"{vn(C.BIG_M)} $/kWh thiếu, cộng 3 kịch bản × {vn(p40)} và {vn(ah)} kW) là " +
+      "; ".join(f"{var}: {usd(val)}" for var, val in pt_obj.items()) +
+      f". Ở oracle {vn(ah)} kW, mục tiêu theo năng lượng đẩy đỉnh lên {vn(pt_('năng lượng thực tế, d trung vị', 'peak_load_kW'), 1)} "
+      f"kW. Mục tiêu đỉnh dù lấy từ đâu cũng chỉ là một khoảng công suất miễn phí: càng cao thì xe càng ít thiếu nhưng phí đỉnh càng "
+      "cao; thông tin dự báo trong nó gần như không đóng góp gì. Các thí nghiệm này đều chỉ ra cùng một đánh đổi: mục tiêu đỉnh, "
+      "khoảng đệm và tầm nhìn ngắn giảm kWh thiếu bằng cách bắt LP sạc sớm hơn, trả bằng đỉnh cao hơn."),
+]
 sec = [
     para(T_h2, HEAD + " và chất lượng phục vụ"),
     P(f"Các mục trước chỉ xét P_max 20–40 kW, khi giới hạn trạm luôn chặn đỉnh và mọi chiến lược trả cùng một phí đỉnh. Để biết "
@@ -125,7 +216,7 @@ sec = [
     CAP(f"Bảng 20. Chi phí 40 ngày / % xe sạc đủ trước giờ rời theo P_max (bốn cột đầu: kịch bản oracle; sạc không điều khiển: "
         f"{usd(unc)})"), tbl, T_spacer,
     P(f"**Khi biết đúng nhu cầu (oracle), LP rẻ hơn nhờ tối ưu chứ không nhờ cấp thiếu.** Từ {vn(pf)} kW trở lên, LP-rolling không "
-      f"còn chạm giới hạn mà tự giữ đỉnh ở {vn(lpk[pf], 1)} kW: chi phí {rr(lp_hi)} USD, rẻ hơn sạc không điều khiển {sav_txt}%, "
+      f"còn chạm giới hạn mà tự giữ đỉnh ở {vn(lpk[pf], 1)} kW: chi phí ${rr(lp_hi)}, rẻ hơn sạc không điều khiển {sav_txt}%, "
       "với 100% năng lượng và 100% xe sạc đủ. FCFS-Capped, EDF, LLF và LP-basic không có phí đỉnh trong quyết định nên dùng hết "
       f"công suất được phép: chi phí của chúng tăng theo P_max và bằng sạc không điều khiển khi P_max ≥ {vn(p_unc)} kW. Ở P_max ≤ "
       f"{vn(p40)} kW thì ngược lại: mọi chiến lược đều chạm giới hạn, phí đỉnh như nhau, tổng chi phí chênh nhau tối đa "
@@ -160,43 +251,60 @@ sec = [
       f"{usd(e_gap)} — nhưng {vn(100 - pfull[p1], 1)}% xe không được sạc đủ."),
     figure("pmax_tradeoff.png", "Đánh đổi chi phí và năng lượng đáp ứng", 3),
     FC("Hình 10. Đánh đổi giữa tổng chi phí và % năng lượng đáp ứng; mỗi đường nối các mức P_max của một chiến lược"),
-    P("Như vậy, với thông tin đúng, LP-rolling rẻ hơn thật mà vẫn sạc đủ mọi xe; với thông tin ước lượng, LP rẻ hơn nhưng đổi lại "
-      "vài phần trăm xe không được sạc đủ, và thêm công suất hay tăng mức phạt đều không chữa được. Điều này cho thấy hướng cải tiến "
-      "tiếp theo nên là kết hợp LP với cơ chế an toàn kiểu LLF (dùng công suất dư để sạc tiếp, ưu tiên xe sắp rời) hơn là thêm dự "
-      "báo. Hạn chế: phép quét chỉ chạy trên khoảng kiểm thử chính (40 ngày, chế độ ít xe)."),
+    *win_sec,
+    *ab_sec,
+    P("Như vậy, với thông tin đúng và ngoài mùa hè, LP-rolling rẻ hơn thật mà vẫn sạc đủ mọi xe; mùa hè, phần tiết kiệm khi giới "
+      "hạn lỏng gần như mất vì tham số mùa hè tắt phí đỉnh trong hàm mục tiêu. Với thông tin ước lượng, LP rẻ hơn nhưng đổi lại vài "
+      "phần trăm xe không được sạc đủ ở mọi giai đoạn, và thêm công suất hay tăng mức phạt đều không chữa được. Điều này cho thấy "
+      "hướng cải tiến tiếp theo nên là kết hợp LP với cơ chế an toàn kiểu LLF (dùng công suất dư để sạc tiếp, ưu tiên xe sắp rời) hơn "
+      "là thêm dự báo. Hạn chế: các thí nghiệm hàm mục tiêu (Bảng 22) chỉ chạy trên khoảng kiểm thử chính (mùa đông)."),
 ]
 i_nx = find(els, "5.13. Nhận xét")
 els[i_nx:i_nx] = sec
 
 # ------------------------------------------------------------------ nhận xét, tóm tắt, chương 7, nhật ký, lệnh chạy
 nx = (f"**LP rẻ hơn nhờ tối ưu, nhưng phải đánh giá cùng chất lượng phục vụ.** Khi trạm không bị giới hạn chặt, LP-rolling rẻ "
-      f"hơn sạc không điều khiển {sav_txt}% mà vẫn sạc đủ mọi xe nếu biết đúng nhu cầu; khi chỉ có ước lượng, "
-      f"{rr(100 - pfull, 1)}% xe không được sạc đủ dù công suất dư, trong khi LLF sạc đủ (mục 5.12).")
+      f"hơn sạc không điều khiển {sav_txt}% ở khoảng kiểm thử chính mà vẫn sạc đủ mọi xe nếu biết đúng nhu cầu ({rr(sav_w(WN), 1)}% ở "
+      f"các cửa sổ ngoài mùa hè, chỉ {rr(sav_w(WS), 1)}% ở mùa hè vì tham số mùa hè tắt phí đỉnh trong hàm mục tiêu); khi chỉ có "
+      f"ước lượng, {rr(100 - pfull, 1)}% xe không được sạc đủ dù công suất dư, trong khi LLF sạc đủ, và điều này lặp lại ở "
+      f"{lp_worse}/{len(WEND)} cửa sổ (mục 5.12).")
 if set_if("LP rẻ hơn nhờ tối ưu, nhưng", nx) is None:
     j = find(els, "5.13. Nhận xét")
     els[j + 1:j + 1] = [para(els[j + 1], nx)]
-sm = (f"Quét P_max {vn(p0)}–{vn(p1)} kW (mới): khi biết đúng nhu cầu, LP-rolling rẻ hơn sạc không điều khiển {sav_txt}% mà vẫn "
-      f"sạc đủ mọi xe; khi chỉ có ước lượng, LP vẫn để {rr(100 - pfull, 1)}% xe không sạc đủ dù công suất dư và tăng mức phạt kWh "
+sm = (f"Quét P_max {vn(p0)}–{vn(p1)} kW: khi biết đúng nhu cầu, LP-rolling rẻ hơn sạc không điều khiển {sav_txt}% mà vẫn "
+      f"sạc đủ mọi xe (trên {len(WEND)} cửa sổ: {rr(sav_w(WN), 1)}% ngoài mùa hè, chỉ {rr(sav_w(WS), 1)}% ở mùa hè); khi chỉ có ước lượng, LP vẫn để {rr(100 - pfull, 1)}% xe không sạc đủ dù công suất dư và tăng mức phạt kWh "
       "thiếu không đổi được điều đó, còn LLF sạc đủ mọi xe.")
 if set_if("Quét P_max", sm) is None:
-    j = find(els, "LP cải tiến (mới)")
+    j = find(els, "LP-rolling cải tiến:")
     els[j + 1:j + 1] = [para(els[j], sm)]
-lim = "Phép quét P_max (mục 5.12) chỉ chạy trên khoảng kiểm thử chính (40 ngày, chế độ ít xe), chưa lặp trên nhiều cửa sổ."
+lim = (f"Phép quét P_max (mục 5.12) chạy đủ 30–120 kW trên khoảng kiểm thử chính nhưng chỉ {len(wd.p_max_kW.unique())} mức P_max "
+       f"và hai kịch bản thông tin trên {len(WEND)} cửa sổ; các thí nghiệm hàm mục tiêu (Bảng 22) chỉ chạy trên khoảng kiểm thử chính "
+       "(mùa đông).")
 if set_if("Phép quét P_max (mục 5.12)", lim) is None:
     j = find(els, "7.2. Hướng phát triển", find(els, "7.1. Hạn chế", find(els, "5.13. Nhận xét")))
     els[j:j] = [para(els[j - 1], lim)]
-if not any("python run_06_pmax_sweep.py" in ptext(e) for e in els):
-    j = find(els, "python run_05_backtest.py")
-    els[j + 1:j + 1] = [para(els[j], "python run_06_pmax_sweep.py             # quét P_max 30–120 kW, chi phí và QoS (~20 phút)")]
+for after, cmd in [("python run_05_backtest.py", "python run_06_pmax_sweep.py             # quét P_max 30–120 kW, chi phí và QoS (~5 phút)"),
+                   ("python run_06_pmax_sweep.py", "python run_06_pmax_sweep.py --windows   # quét P_max trên 18 cửa sổ (~15 phút, sau run_05)"),
+                   ("python run_06_pmax_sweep.py --windows", "python run_07_lp_ablation.py            # thí nghiệm hàm mục tiêu LP (~25 phút)")]:
+    key = cmd.split("#")[0].strip()                        # cả dòng lệnh, không phải tên file trong lời văn
+    if any(ptext(e).startswith(key) for e in els):
+        set_if(key, cmd)
+    else:
+        j = find(els, after)
+        els[j + 1:j + 1] = [para(els[j], cmd)]
 i = find(els, "Mở rộng dữ liệu 12 tháng", kind="t")
-name = "Độ nhạy theo P_max"
-if name not in ptext(els[i]):
-    rs = rows_of(els[i]); last = rs[-1]
-    n0 = int(ptext(re.findall(r'<w:tc>.*?</w:tc>', last, re.S)[0]))
-    els[i] = els[i].replace(last, last + shade(set_row(last, [str(n0 + 1), name,
-        f"Quét P_max {vn(p0)}–{vn(p1)} kW cho các chiến lược chính, đánh giá cùng lúc chi phí và chất lượng phục vụ (% năng lượng, "
-        "% xe sạc đủ); kiểm tra mức phạt kWh thiếu gấp 10", "run_06_pmax_sweep.py, tools/report/refresh_pmax.py"]),
-        (len(rs) - 1) % 2 == 1))
+for name, content, files in [
+        ("Độ nhạy theo P_max", f"Quét P_max {vn(p0)}–{vn(p1)} kW cho các chiến lược chính, đánh giá cùng lúc chi phí và chất lượng "
+         "phục vụ (% năng lượng, % xe sạc đủ); kiểm tra mức phạt kWh thiếu gấp 10", "run_06_pmax_sweep.py, tools/report/refresh_pmax.py"),
+        ("Thí nghiệm hàm mục tiêu LP", "Tách từng thành phần của hàm mục tiêu; độ nhạy theo BIG_M và tầm nhìn; mục tiêu đỉnh từ tải dự "
+         "báo so với từ năng lượng thực tế", "run_07_lp_ablation.py, tools/report/refresh_pmax.py"),
+        ("Quét P_max trên 18 cửa sổ", f"Lặp phép quét ở P_max {', '.join(vn(p) for p in sorted(wd.p_max_kW.unique()))} kW trên "
+         f"{len(WEND)} cửa sổ của mục 5.11 (dùng lại dự báo và phân vị đã chọn); phát hiện mùa hè LP gần như không tiết kiệm khi "
+         "giới hạn lỏng", "run_06_pmax_sweep.py, tools/report/refresh_pmax.py")]:
+    if name not in ptext(els[i]):
+        rs = rows_of(els[i]); last = rs[-1]
+        n0 = int(ptext(re.findall(r'<w:tc>.*?</w:tc>', last, re.S)[0]))
+        els[i] = els[i].replace(last, last + shade(set_row(last, [str(n0 + 1), name, content, files]), (len(rs) - 1) % 2 == 1))
 
 RELS.write_text(rels, encoding="utf-8")
 DOC.write_text(head + "".join(els) + tail, encoding="utf-8")

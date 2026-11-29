@@ -3,6 +3,7 @@
 chiến lược nào rẻ hơn mà vẫn cấp đủ điện, hay chỉ rẻ vì cấp thiếu.
 Chạy:  python run_06_pmax_sweep.py                    (sau run_02, run_02b, run_03; mặc định P_max = 30, 40, ..., 120 kW)
        python run_06_pmax_sweep.py --pmax 30 60 120
+       python run_06_pmax_sweep.py --windows      (sau run_05: lặp trên 18 cửa sổ -> results/pmax_sweep_windows.csv)
 Sinh ra: results/pmax_sweep.csv, pmax_bigm_check.csv (LP-rolling với mức phạt kWh thiếu BIG_M gấp 10),
          pmax_peak_check.csv (LP-rolling bật/tắt mục tiêu đỉnh LP_PEAK_ALPHA ở P_max lớn nhất),
          figures/pmax_cost.png, pmax_served.png, pmax_tradeoff.png
@@ -22,7 +23,12 @@ import matplotlib.pyplot as plt
 from src import config as C
 from src import scheduling as S
 from src import timeaxis as T
+from src import backtest as B
+from src import session_model as SM
 from run_03_schedule import run_policies
+
+WIN_PMAX = [40.0, 60.0, 80.0, 120.0]            # --windows: các mức P_max cho 18 cửa sổ của run_05
+WIN_INFOS = ["oracle", "predicted"]
 
 # màu theo chiến lược (bảng màu tham chiếu, thứ tự cố định) + hình điểm làm mã hóa phụ khi in đen trắng
 STYLE = {"LP-rolling": ("#2a78d6", "o"), "LP-basic": ("#eb6834", "s"), "LLF": ("#1baf7a", "^"), "EDF": ("#eda100", "D"),
@@ -177,9 +183,66 @@ def main(p_list, workers):
     print("\nĐã lưu results/pmax_sweep.csv, pmax_bigm_check.csv, pmax_peak_check.csv và figures/pmax_*.png")
 
 
+def window_inputs():
+    """Đầu vào của từng cửa sổ run_05: phiên, giá trị mặc định, dự báo nhu cầu từng xe (phân vị run_05 đã chọn, chỉ fit lại
+    mô hình) và dự báo N, L ngoài mẫu đã lưu. Không học từ dữ liệu trong cửa sổ."""
+    s = pd.read_csv(C.DATA_PROC / "sessions.csv", parse_dates=["connect", "disconnect", "done_charging", "requested_departure"])
+    s = s.sort_values("connect").reset_index(drop=True)
+    f = SM.session_features(s)
+    bq = pd.read_csv(C.RESULTS / "backtest_session_quantiles.csv").set_index("window")
+    fp = pd.read_csv(C.RESULTS / "backtest_forecast_predictions.csv", index_col=0, parse_dates=True)
+    out = []
+    for wid, w0, w1 in B.windows():
+        tr, te = s.disconnect < w0, (s.connect >= w0) & (s.connect < w1)
+        kp, dp = SM.fit_predict(s, f, tr, te, bq.loc[wid, "q_kwh"], bq.loc[wid, "q_dur"])
+        sim = s[te].assign(kwh_pred=kp.round(6), dur_pred=dp.round(6))
+        past = s[tr]
+        defaults = (float(past["kwh_delivered"].median()), float(past["duration_h"].median()))
+        win = fp[fp.window == wid]
+        fc = pd.DataFrame({"N": win[f"N_{C.FORECAST_MODEL}"], "L": win[f"L_{C.FORECAST_MODEL}"]})
+        out.append((wid, w0, sim, defaults, fc))
+    return out
+
+
+def window_job(a):
+    wid, w0, sim, defaults, fc, info, p = a
+    P = S.Problem(sim, info, defaults, C.TARIFF, t0=w0)
+    res = [S.run_priority_policy(P, "fcfs", np.inf, "FCFS-Uncontrolled"), S.run_priority_policy(P, "fcfs", p, "FCFS-Capped"),
+           S.run_priority_policy(P, "llf", p, "LLF"), S.run_lp_policy(P, p, "LP-rolling", verbose=False, fc=fc),
+           S.run_lp_policy(P, p, "LP-basic", verbose=False, demand=False, safety=False)]
+    t = pd.DataFrame([S.summarize(P, r, p) for r in res])
+    base = t.loc[t.policy == "FCFS-Uncontrolled", "total_cost_USD"].iloc[0]
+    t["cost_saving_vs_uncontrolled_%"] = (100 * (base - t.total_cost_USD) / base).round(2)
+    t.insert(0, "p_max_kW", p); t.insert(0, "info", info); t.insert(0, "window", wid)
+    return t
+
+
+def sweep_windows(workers=6):
+    """Lặp phép quét P_max trên 18 cửa sổ của run_05 (cần chạy run_05 trước)."""
+    wins = window_inputs()
+    jobs = [w + (i, p) for w in wins for i in WIN_INFOS for p in WIN_PMAX]
+    print(f"Quét P_max = {WIN_PMAX} kW trên {len(wins)} cửa sổ, {len(jobs)} cấu hình ...", flush=True)
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        out = pd.concat(list(ex.map(window_job, jobs)), ignore_index=True)
+    out.to_csv(C.RESULTS / "pmax_sweep_windows.csv", index=False)
+    # tự kiểm tra: mức P_max trùng run_05 phải cho đúng kết quả của run_05
+    ref = pd.read_csv(C.RESULTS / "backtest_summary.csv")
+    m = out.merge(ref, on=["window", "info", "p_max_kW", "policy"], suffixes=("", "_r05"))
+    gap = max((m.total_cost_USD - m.total_cost_USD_r05).abs().max(), (m.unmet_energy_kWh - m.unmet_energy_kWh_r05).abs().max())
+    print(f"Kiểm tra với run_05 ({len(m)} dòng chung): chênh lớn nhất = {gap:.3f} -> {'KHỚP' if gap < 0.01 else 'KHÔNG KHỚP'}")
+    pd.set_option("display.width", 250)
+    for info in WIN_INFOS:
+        d = out[(out["info"] == info) & (out.policy == "LP-rolling")]
+        print(f"\n[{info}] LP-rolling: % tiết kiệm so với không điều khiển / % xe sạc đủ")
+        print(d.pivot(index="window", columns="p_max_kW", values="cost_saving_vs_uncontrolled_%").round(1).to_string())
+        print(d.pivot(index="window", columns="p_max_kW", values="pct_sessions_fully_charged").round(1).to_string())
+    print("\nĐã lưu results/pmax_sweep_windows.csv")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--pmax", type=float, nargs="+", default=[float(p) for p in range(30, 121, 10)], help="các mức P_max (kW)")
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--windows", action="store_true", help="lặp trên 18 cửa sổ của run_05 (P_max 40, 60, 80, 120 kW)")
     a = ap.parse_args()
-    main(a.pmax, a.workers)
+    sweep_windows(a.workers) if a.windows else main(a.pmax, a.workers)

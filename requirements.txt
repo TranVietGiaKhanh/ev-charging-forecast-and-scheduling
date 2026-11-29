@@ -1,5 +1,7 @@
-numpy>=1.24
-pandas>=2.0
-scikit-learn>=1.3
-scipy>=1.9
-matplotlib>=3.7
+# Đúng các phiên bản đã sinh ra mọi kết quả trong báo cáo (Python 3.14.4). Bản khác có thể cho số lệch nhẹ
+# (ví dụ pandas 3 đổi cách đọc ngày tháng nên mã dùng format="mixed").
+numpy==2.4.4
+pandas==3.0.6
+scikit-learn==1.9.1
+scipy==1.18.1
+matplotlib==3.11.2
