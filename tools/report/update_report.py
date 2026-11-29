@@ -9,6 +9,7 @@ docx_el.py / docx_tools.py: tách và dựng lại các đoạn, bảng trong wo
 """
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,12 @@ def main(src: Path, use_word: bool):
     if use_word:
         print("Đã cập nhật mục lục bằng Word." if word_update_toc(src) else
               "Không gọi được Word: mở báo cáo, chuột phải vào mục lục -> Update Field -> Update entire table.")
+    with zipfile.ZipFile(src) as z:                                    # mục lục trỏ tới bookmark đã mất -> "Error! Bookmark not defined."
+        xml = z.read("word/document.xml").decode("utf-8")
+    bms = set(re.findall(r'w:name="(_Toc\d+)"', xml))
+    lost = [r for r in re.findall(r"PAGEREF (_Toc\d+)", xml) if r not in bms]
+    if lost or "Error! Bookmark" in xml:
+        print(f"CẢNH BÁO: mục lục có {len(lost)} mục trỏ tới bookmark không tồn tại: chạy lại bước cập nhật mục lục bằng Word.")
 
 
 if __name__ == "__main__":
