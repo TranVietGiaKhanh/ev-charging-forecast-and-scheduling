@@ -255,7 +255,7 @@ def _solve_lp(P: Problem, pmax, begins, ends, need, cap, k0, slack=C.BIG_M, f_be
 
 
 def run_lp_policy(P: Problem, p_max: float, name="LP", verbose=True, demand=C.LP_DEMAND_CHARGE, safety=True,
-                  fc=None) -> Result:
+                  fc=None, topup=False) -> Result:
     """
     Cuốn chiếu: tại MỖI bước 15 phút giải lại LP với thông tin bộ lập lịch đang có, chỉ áp dụng bước hiện tại.
     demand   : đưa phí công suất đỉnh vào hàm mục tiêu. Phí tháng được xấp xỉ cho cửa sổ 24 giờ bằng
@@ -264,6 +264,9 @@ def run_lp_policy(P: Problem, p_max: float, name="LP", verbose=True, demand=C.LP
                LP_SAFETY_UNC_H cho độ bất định của giờ rời), để LP sạc xong sớm thay vì dồn sát giờ rời.
     fc       : (tùy chọn) dự báo theo giờ (DataFrame, cột N = số xe đến, L = tải kW, chỉ số giờ UTC). N bật/tắt phần đệm chống
                dồn tải (LP_GATE_ARRIVALS); L đặt mục tiêu đỉnh tháng (LP_PEAK_ALPHA). Không có fc thì như không dự báo.
+    topup    : Hybrid LP + LLF. Sau khi áp dụng nghiệm LP của bước, dùng phần công suất còn dư DƯỚI đỉnh tháng đã đạt (phí đỉnh
+               đã phải trả nên không tăng) để sạc tiếp mọi xe còn nhận điện, xe có độ trễ cho phép nhỏ trước (như LLF). Xe tự
+               ngừng nhận khi đầy, nên bù được phần LP thiếu khi ước lượng kWh thấp hơn thực tế hoặc xe rời sớm hơn dự kiến.
     """
     delivered = np.zeros(P.n)
     month_peak = {}                                           # đỉnh đã thực hiện của từng tháng
@@ -330,11 +333,20 @@ def run_lp_policy(P: Problem, p_max: float, name="LP", verbose=True, demand=C.LP
                 p[j] = min(P.pmax_i[a[j]], left); left -= p[j]
         else:
             x, var_sess, var_step = sol
-            p = x[var_step == k]                             # mỗi xe thật có đúng một biến ở bước k (xe ảo bắt đầu sau k)
+            p = x[var_step == k]                             # mỗi xe có đúng một biến ở bước k
         # sự thật: không vượt công suất theo thời gian thực có mặt, xe đầy thì ngừng nhận
-        p = np.clip(p, 0, np.minimum(P.pmax_i[a] * P.avail(a, k), (P.E[a] - delivered[a]) / DT))
+        head = np.minimum(P.pmax_i[a] * P.avail(a, k), (P.E[a] - delivered[a]) / DT)
+        p = np.clip(p, 0, head)
         if p.sum() > p_max:
             p *= p_max / p.sum()
+        if topup:                                            # Hybrid: sạc tiếp bằng công suất dư dưới đỉnh tháng đã trả
+            room = min(float(p_max), month_peak.get(P.step_month[k], 0.0)) - p.sum()
+            lax = (end_hat - k) * DT - rem_hat / P.pmax_i[a]
+            for j in np.lexsort((P.connect_min[a], lax)):
+                if room <= TOL:
+                    break
+                add = min(head[j] - p[j], room)
+                p[j] += add; room -= add
         delivered[a] += p * DT
         load[k] = p.sum()
         month_peak[P.step_month[k]] = max(month_peak.get(P.step_month[k], 0.0), load[k])

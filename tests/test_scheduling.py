@@ -42,7 +42,8 @@ def test_invariants_and_offline_is_lower_bound():
     for info in ["oracle", "declared", "predicted"]:
         P = S.Problem(s, info, defaults=(8.0, 5.0))
         for r in [S.run_priority_policy(P, "edf", p_max), S.run_priority_policy(P, "llf", p_max),
-                  S.run_lp_policy(P, p_max, verbose=False), S.run_lp_policy(P, p_max, verbose=False, fc=fc)]:
+                  S.run_lp_policy(P, p_max, verbose=False), S.run_lp_policy(P, p_max, verbose=False, fc=fc),
+                  S.run_lp_policy(P, p_max, verbose=False, fc=fc, topup=True)]:
             check(P, r, p_max)
     P = S.Problem(s, "oracle")
     off = S.run_offline_optimum(P, p_max)
@@ -50,7 +51,7 @@ def test_invariants_and_offline_is_lower_bound():
     # hóa đơn thật (tiền điện năng + phí công suất đỉnh) + phạt kWh thiếu; sai số cho phép = phần phá hòa EPS_EARLY
     cost = lambda r: S.summarize(P, r, p_max)["total_cost_USD"] + C.BIG_M * (P.E - r.delivered).sum()
     for lp in [S.run_lp_policy(P, p_max, verbose=False), S.run_lp_policy(P, p_max, verbose=False, demand=False, safety=False),
-               S.run_lp_policy(P, p_max, verbose=False, fc=fc)]:
+               S.run_lp_policy(P, p_max, verbose=False, fc=fc), S.run_lp_policy(P, p_max, verbose=False, topup=True)]:
         assert cost(off) <= cost(lp) + 0.01, "tối ưu biết trước phải là cận dưới của LP cuốn chiếu"
 
 
@@ -74,6 +75,25 @@ def test_forecast_gate_turns_off_buffer_without_arrivals():
     if C.LP_GATE_ARRIVALS > 0 and C.LP_SAFETY_UNC_H["oracle"] == 0:
         a, b = S.run_lp_policy(P, 30.0, verbose=False, fc=fc), S.run_lp_policy(P, 30.0, verbose=False, safety=False)
         assert np.allclose(a.load, b.load)
+
+
+def test_hybrid_tops_up_without_raising_the_monthly_peak():
+    # thứ Sáu 08:00: 8 xe khai báo đúng, đỗ 3 giờ -> đỉnh tháng chạm 40 kW. Thứ Hai 16:00 (giờ cao điểm): 4 xe khai báo đỗ 8 giờ
+    # nhưng rời lúc 19:00; LP chờ qua 18:00 cho rẻ nên các xe này rời khi chưa đủ. Hybrid dùng công suất dư dưới đỉnh tháng đã
+    # đạt để sạc ngay, nên cấp nhiều hơn mà đỉnh không vượt đỉnh của LP.
+    t0 = T.utc(C.SIM_START) + pd.Timedelta(hours=8)          # SIM_START là thứ Sáu 22/03/2019
+    conn = [t0] * 8 + [t0 + pd.Timedelta(days=3, hours=8)] * 4
+    stay = [3] * 8 + [3] * 4
+    decl = [3] * 8 + [8] * 4
+    s = pd.DataFrame({"session_id": range(12), "connect": conn,
+                      "disconnect": [c + pd.Timedelta(hours=h) for c, h in zip(conn, stay)],
+                      "kwh_delivered": [20.0] * 8 + [10.0] * 4, "kwh_requested": [20.0] * 8 + [10.0] * 4,
+                      "requested_departure": [c + pd.Timedelta(hours=h) for c, h in zip(conn, decl)]})
+    P = S.Problem(s, "declared", defaults=(8.0, 5.0))
+    lp, hy = S.run_lp_policy(P, 40.0, verbose=False), S.run_lp_policy(P, 40.0, verbose=False, topup=True)
+    check(P, hy, 40.0)
+    assert hy.delivered.sum() > lp.delivered.sum() + 1, (hy.delivered.sum(), lp.delivered.sum())
+    assert hy.load.max() <= lp.load.max() + 1e-6, (hy.load.max(), lp.load.max())
 
 
 def test_lp_parameters_follow_price_season():
@@ -147,5 +167,5 @@ if __name__ == "__main__":
     test_tariff_bands(); test_invariants_and_offline_is_lower_bound(); test_session_history_has_no_leakage()
     test_partial_steps_follow_real_presence(); test_demand_charge_is_monthly_peak_spread_over_days()
     test_demand_aware_lp_flattens_peak(); test_lp_parameters_follow_price_season()
-    test_forecast_gate_turns_off_buffer_without_arrivals()
+    test_forecast_gate_turns_off_buffer_without_arrivals(); test_hybrid_tops_up_without_raising_the_monthly_peak()
     print("OK")

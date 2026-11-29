@@ -23,6 +23,7 @@ def set_if(key, s, start=0):
     try:
         i = find(els, key, start)
     except KeyError:
+        print(f"  set_if: không thấy đoạn \"{key[:50]}\"")
         return None
     els[i] = para(els[i], s); return i
 cells = lambda r: [ptext(c) for c in re.findall(r'<w:tc>.*?</w:tc>', r, re.S)]
@@ -112,9 +113,11 @@ lab = {f"LP-rolling so với FCFS-Uncontrolled": "LP so với không điều khi
        "predicted so với declared (LP-rolling)": "Dự báo từng xe so với khai báo: giảm thiếu",
        "LLF so với LP-rolling": "LLF so với LP: giảm thiếu",
        "LP-rolling so với LP-rolling-nofc": "LP dùng dự báo so với không dự báo",
+       "LP-hybrid so với LP-rolling": "Hybrid so với LP-rolling",
+       "LLF so với LP-hybrid": "LLF so với Hybrid: giảm thiếu",
        "LP-rolling so với LP-basic": "LP cải tiến so với LP cơ bản"}
 def flab(c, metric=""):
-    if c in ("LP-rolling so với LP-basic", "LP-rolling so với LP-rolling-nofc"):
+    if c in ("LP-rolling so với LP-basic", "LP-rolling so với LP-rolling-nofc", "LP-hybrid so với LP-rolling"):
         return lab[c] + (": tiết kiệm" if "chi phí" in metric else ": giảm thiếu")
     if c in lab: return lab[c]
     m = re.match(r"(\w+) so với (\w+)", c)
@@ -192,7 +195,8 @@ if SW:
     dE = sum(tot(a, "LP-rolling", "energy_cost_USD") - tot(a, "LP-basic", "energy_cost_USD") for a in SW)
     dD = sum(tot(a, "LP-rolling", "demand_cost_USD") - tot(a, "LP-basic", "demand_cost_USD") for a in SW)
     pen_s, dem_s = C.LP_LATE_PENALTY["Mùa hè"], C.LP_DEMAND_BY_SEASON["Mùa hè"]
-    tn = pd.read_csv(R / "tune_lp_summer.csv").groupby(["penalty", "demand"])[["unmet", "objective"]].sum()
+    tsum = pd.read_csv(R / "tune_lp_summer.csv")
+    tn = tsum.groupby(["penalty", "demand"])[["unmet", "objective"]].sum()
     off_all = (tn.xs(False, level="demand").objective < tn.xs(True, level="demand").objective).all()
     u0, uS = tn.loc[(0.0, dem_s), "unmet"], tn.loc[(pen_s, dem_s), "unmet"]
     gp = lambda a, pol, c: g(a, C.TARIFF, "predicted", 40, pol, c)
@@ -202,7 +206,8 @@ if SW:
                "khoảng đệm đẩy việc sạc khỏi giờ cuối (thường sau "
                "18 giờ, giá rẻ) vào 12–18 giờ (giá cao điểm), và phí đỉnh trong hàm mục tiêu cũng trải tải sang giờ cao điểm. Vì vậy "
                "hai tham số này được chọn lại cho mùa hè trên 06–09/2018, trước mọi khoảng kiểm thử (tools/tune_lp_season.py; P_max "
-               "60 và 80 kW vì hè 2018 tải trạm gấp đôi khoảng chọn tham số mùa đông). "
+               f"{', '.join(vn(p) for p in sorted(tsum.p_max.unique())[:-1])} và {vn(tsum.p_max.max())} kW: tải hè 2018 gấp đôi khoảng chọn tham số mùa đông nên hai "
+               "mức đầu tương ứng 30 và 40 kW, mức cuối là giới hạn lỏng). "
                + ("Tắt phí đỉnh trong hàm mục tiêu cho kết quả kiểm định tốt hơn ở mọi mức phạt" if off_all and not dem_s else
                   f"Phí đỉnh trong hàm mục tiêu: {'bật' if dem_s else 'tắt'}")
                + f"; mức phạt tốt nhất vẫn là {vn(pen_s, 1)} $/kWh, vì hè 2018 trạm đông nên khoảng đệm giảm kWh thiếu từ "
@@ -237,8 +242,9 @@ fc_txt = (f"**LP dùng dự báo.** LP-rolling dùng dự báo Random Forest ngo
           f"định {dfmt(C.SESSION_VAL_START)}–{dfmt(pd.Timestamp(C.SIM_START) - pd.Timedelta(days=1))}, (1)–(2) giảm mục tiêu kiểm "
           f"định (hóa đơn + {vn(C.BIG_M)} $/kWh thiếu) {vn(100 * (1 - o1 / o0), 1)}%; (3) giảm thêm "
           f"{vn(100 * (1 - c2.objective / b2.objective), 1)}%, gần như toàn bộ nhờ ít kWh thiếu hơn ({vn(b2.unmet)} → "
-          f"{vn(c2.unmet)} kWh), còn chi phí tăng ${vn(c2.cost - b2.cost)}. Mục tiêu đỉnh không giảm được phí đỉnh: đỉnh lớn nhất "
-          f"vẫn bằng P_max ở mọi cấu hình; tính cả phí tháng cho phần vượt mục tiêu (α = {vn(fa, 1)}) chỉ giảm phí đỉnh "
+          f"{vn(c2.unmet)} kWh), còn chi phí tăng ${vn(c2.cost - b2.cost)}. Mục tiêu đỉnh không giảm được phí đỉnh: ở "
+          f"{' và '.join(vn(p) for p in sorted(t2.p_max.unique()) if p <= C.P_MAX_KW)} kW đỉnh lớn nhất vẫn bằng P_max ở mọi cấu "
+          f"hình; tính cả phí tháng cho phần vượt mục tiêu (α = {vn(fa, 1)}) chỉ giảm phí đỉnh "
           f"{vn(100 * (1 - od[(fa, 'full')] / od[(0.0, 'proxy')]), 1)}% ở oracle {vn(t2.p_max.max())} kW nhưng làm tăng kWh thiếu. "
           f"Cái giá nằm ở kịch bản oracle: mục tiêu đỉnh làm LP dùng công suất tới mức tải dự báo ngay cả khi đỉnh thực của tháng "
           f"thấp hơn; ở khoảng kiểm thử chính, phí đỉnh của LP-rolling là ${vn(gm('demand_cost_USD'), 2)} so với "
@@ -290,19 +296,9 @@ else:
 while has("Bản cập nhật ngày"):
     del els[find(els, "Bản cập nhật ngày")]
 
-lp_sum = (f"LP-rolling cải tiến: thêm phí công suất đỉnh vào hàm mục tiêu, khoảng đệm {vn(C.LP_SAFETY_H, 1)} giờ trước giờ rời "
-          "(bật theo dự báo số xe đến) và mục tiêu đỉnh tháng từ dự báo tải. "
-          f"Gộp {K} cửa sổ, kWh thiếu giảm {vn(rb_u.estimate, 1)} kWh so với LP-basic (kịch bản predicted, 40 kW; "
-          f"{rb_u.windows_positive} cửa sổ cùng chiều), đổi lại chi phí {'tăng' if rb_c.estimate < 0 else 'giảm'} "
-          f"{vn(abs(rb_c.estimate), 1)}%" + (f". Mùa hè dùng tham số riêng chọn trên hè 2018 (tắt phí đỉnh trong hàm mục tiêu), "
-                                             f"nhưng vẫn đắt hơn LP-basic tới {vn(-min(neg_s), 1)}%, nhiều khả năng vì hè 2019 "
-                                             "trạm vắng nên khoảng đệm ít khi cần."
-                                             if SW and min(neg_s) < 0 else "."))
-if has("LP cải tiến (mới)") or has("LP-rolling cải tiến:"):
-    set_if("LP cải tiến (mới)" if has("LP cải tiến (mới)") else "LP-rolling cải tiến:", lp_sum)
-else:
-    i = find(els, "cửa sổ liên tiếp (")
-    els[i + 1:i + 1] = [para(els[i], lp_sum)]
+# tóm tắt gọn: so sánh LP cải tiến với LP-basic nằm ở mục 5.11, không lặp lại ở tóm tắt
+if has("LP-rolling cải tiến:"):
+    del els[find(els, "LP-rolling cải tiến:")]
 
 # ------------------------------------------------------------------ 5.12: lợi ích dự báo từng xe theo nhiều giai đoạn
 bm = pd.read_csv(R / "stats_bootstrap.csv")
@@ -315,7 +311,7 @@ set_if("Dự báo nhu cầu từng xe có giá trị",
        f"bằng dự báo học máy giảm {vn(red_main.estimate)}% năng lượng thiếu của LP ở 40 kW; gộp {K} cửa sổ, mức giảm là "
        f"{vn(r2.estimate)}% (KTC {vn(r2.CI95_low)} – {vn(r2.CI95_high)}%), dao động từ {vn(r2.window_min)}% đến {vn(r2.window_max)}% "
        f"theo cửa sổ ({r2.windows_positive} cửa sổ cùng chiều). Lợi ích tối đa của dự báo số xe đến (khoảng cách giữa LP và tối ưu "
-       f"biết trước) chỉ tối đa {vn(maxgap, 1)} kWh ở khoảng kiểm thử chính. Nếu đầu tư cho dự báo, nên ưu tiên dự "
+       f"biết trước) chỉ là {vn(maxgap, 1)} kWh ở khoảng kiểm thử chính. Nếu đầu tư cho dự báo, nên ưu tiên dự "
        "báo nhu cầu của từng xe" + ("." if stable else ", nhưng cần thêm dữ liệu người dùng (userID chỉ có từ khoảng 10/2018) để lợi "
        "ích ổn định."))
 
@@ -332,14 +328,14 @@ set_if("Mô hình nhu cầu từng xe cần userID",
        f"{vn(no_hist)}% phiên trong khoảng mô phỏng, riêng ẩn danh {vn(100 * sa.loc[ins, 'user_id'].isna().mean())}%) chỉ dựa vào "
        f"giờ đến và khai báo. Kể cả khi chọn phân vị trên {C.BACKTEST_VAL_DAYS // 7} tuần, lợi ích ở một cửa sổ đơn lẻ vẫn thay đổi nhiều theo "
        "phân vị chọn được (mục 5.11). Ngay cả với dự báo này, LP vẫn sạc thiếu nhiều hơn LLF khi không biết đúng nhu cầu.")
-set_if("kết hợp LP với cơ chế an toàn kiểu LLF",
+set_if("chọn tham số khoảng đệm theo mức đông",
        "**Lập lịch:** chọn tham số khoảng đệm theo mức đông của trạm chứ không chỉ theo mùa giá (hè 2018 đông gấp đôi hè 2019 "
-       "nên mức phạt chọn được vẫn cao); kết hợp LP với cơ chế an "
-       "toàn kiểu LLF (buộc sạc ngay xe có độ trễ cho phép nhỏ, dùng công suất dư để sạc tiếp) để giảm năng lượng thiếu khi thông tin không chắc chắn (mục 5.12: khi trạm dư công suất, LP vẫn để một phần xe không sạc đủ còn LLF thì không); LP nhiều kịch "
+       "nên mức phạt chọn được vẫn cao); mở rộng Hybrid LP + LLF (mục 5.13) bằng cơ chế an "
+       "toàn kiểu LLF (buộc sạc ngay xe có độ trễ cho phép nhỏ, kể cả khi phải vượt đỉnh tháng đã đạt) để giảm năng lượng thiếu khi thông tin không chắc chắn (mục 5.12: khi trạm dư công suất, LP vẫn để một phần xe không sạc đủ còn LLF thì không); LP nhiều kịch "
        "bản dùng cả phân phối dự báo thay vì một phân vị; LP có tầm nhìn tới cuối tháng cho phí công suất đỉnh (mục tiêu đỉnh "
        "bằng α × tải dự báo lớn nhất trong tầm nhìn 24 giờ chưa giảm được phí đỉnh, mục 5.11; khi không bị giới hạn, LP tự để "
-       "đỉnh cao hơn mức cần, mục 5.12); chọn việc bật phí đỉnh mùa hè theo cả P_max chứ không chỉ theo mùa (mục 5.12: tắt nó làm "
-       "LP mất gần hết phần tiết kiệm khi giới hạn lỏng).")
+       "đỉnh cao hơn mức cần, mục 5.12); đặt mức phạt kWh thiếu theo giá trị thật của việc sạc thiếu với người dùng, vì mục tiêu đỉnh và việc tắt phí "
+       "đỉnh mùa hè đều là đánh đổi theo mức phạt này (mục 5.12).")
 set_if("python download_caltech.py ",
        f"python download_caltech.py --start {pd.Timestamp(C.DATA_START):%Y-%m-%d} --end "
        f"{pd.Timestamp(C.DATA_END) - pd.Timedelta(days=1):%Y-%m-%d}   # tải dữ liệu (cần mạng)")

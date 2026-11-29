@@ -21,4 +21,9 @@ Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, declared, 40 kW",% ti�
 Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, declared, 40 kW",kWh thiếu giảm được,96.835,50.775,136.201,0.0,27,có
 Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, predicted, 40 kW",% tiết kiệm chi phí,-0.809,-1.019,-0.588,1.0,31,có
 Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,117.201,69.366,169.468,0.0,27,có
+Lập lịch,LP-hybrid so với LP-rolling,"SCE_TOU_EV_4, declared, 40 kW",kWh thiếu giảm được,103.492,41.067,180.21,0.0,23,có
+Lập lịch,LP-hybrid so với LP-rolling,"SCE_TOU_EV_4, declared, 40 kW",% tiết kiệm chi phí,-0.41,-0.789,-0.074,0.9945,31,có
+Lập lịch,LP-hybrid so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,101.686,69.19,140.535,0.0,25,có
+Lập lịch,LP-hybrid so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",% tiết kiệm chi phí,-0.715,-0.905,-0.532,1.0,34,có
+Lập lịch,LLF so với LP-hybrid,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,14.842,-11.326,41.06,0.1361,17,không
 Lập lịch,LLF so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,116.528,75.613,159.705,0.0,25,có

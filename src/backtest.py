@@ -80,6 +80,7 @@ def _sched_job(args):
     res = [S.run_priority_policy(P, "fcfs", np.inf, "FCFS-Uncontrolled"), S.run_priority_policy(P, "llf", p_max, "LLF"),
            S.run_lp_policy(P, p_max, "LP-rolling", verbose=False, fc=fc),
            S.run_lp_policy(P, p_max, "LP-rolling-nofc", verbose=False),       # cùng LP, không dùng dự báo: đo giá trị dự báo
+           S.run_lp_policy(P, p_max, "LP-hybrid", verbose=False, fc=fc, topup=True),
            S.run_lp_policy(P, p_max, "LP-basic", verbose=False, demand=False, safety=False)]
     if info == "oracle":
         res.append(S.run_offline_optimum(P, p_max))

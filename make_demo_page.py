@@ -254,13 +254,13 @@ const addMin = (iso, m) => new Date(new Date(iso + ":00").getTime() + m * 60000)
 const pad = (n) => String(n).padStart(2, "0");
 
 // ---- màu cố định theo chiến lược (màu đi theo đối tượng, không đổi khi lọc)
-const POLS = ["FCFS-Uncontrolled", "FCFS-Capped", "EDF", "LLF", "LP-rolling", "LP-rolling-nofc", "LP-basic", "Offline-optimal"];
+const POLS = ["FCFS-Uncontrolled", "FCFS-Capped", "EDF", "LLF", "LP-rolling", "LP-hybrid", "LP-rolling-nofc", "LP-basic", "Offline-optimal"];
 const PCOL = { "LP-rolling": "--s1", "LLF": "--s2", "EDF": "--s3", "FCFS-Capped": "--s4", "LP-rolling-nofc": "--s7",
-               "Offline-optimal": "--s6", "FCFS-Uncontrolled": "--ref", "LP-basic": "--s1" };
+               "Offline-optimal": "--s6", "FCFS-Uncontrolled": "--ref", "LP-basic": "--s1", "LP-hybrid": "--s8" };
 const PDASH = { "FCFS-Uncontrolled": [5, 4], "Offline-optimal": [2, 3], "LP-basic": [7, 3] };
 const PNAME = { "FCFS-Uncontrolled": "Không điều khiển", "FCFS-Capped": "FCFS có giới hạn", "EDF": "EDF", "LLF": "LLF",
                 "LP-rolling": "LP cuốn chiếu", "LP-basic": "LP cơ bản (không phí đỉnh, không đệm)",
-                "LP-rolling-nofc": "LP cuốn chiếu không dự báo",
+                "LP-rolling-nofc": "LP cuốn chiếu không dự báo", "LP-hybrid": "Hybrid LP + LLF (sạc tiếp dưới đỉnh đã trả)",
                 "Offline-optimal": "Tối ưu biết trước" };
 const MCOL = { MLP: "--s1", RandomForest: "--s2", Ridge: "--s3", SeasonalNaive_24h: "--s5" };
 const INFO = { oracle: "Biết đúng (oracle)", declared: "Theo khai báo (declared)", predicted: "Dự báo bằng ML (predicted)" };

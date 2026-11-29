@@ -30,6 +30,7 @@ def run_policies(P, p_max, skip_lp, fc=None):
     if not skip_lp:
         res.append(S.run_lp_policy(P, p_max, "LP-rolling", verbose=False, fc=fc))   # fc: dự báo N, L ngoài mẫu
         res.append(S.run_lp_policy(P, p_max, "LP-rolling-nofc", verbose=False))     # cùng LP, không dự báo
+        res.append(S.run_lp_policy(P, p_max, "LP-hybrid", verbose=False, fc=fc, topup=True))   # LP + sạc tiếp kiểu LLF
         res.append(S.run_lp_policy(P, p_max, "LP-basic", verbose=False, demand=False, safety=False))
         if P.info == "oracle":                               # tối ưu biết trước chỉ có nghĩa với thông tin đầy đủ
             res.append(S.run_offline_optimum(P, p_max))

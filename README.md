@@ -109,7 +109,8 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
     (`SESSION_VAL_START`), không nhìn tập kiểm thử. Dự báo kWh hơi cao và giờ rời hơi sớm giúp LP thận trọng.
 * Chiến lược: `FCFS-Uncontrolled` (không giới hạn trạm), `FCFS-Capped`, `EDF`, `LLF`, `LP-rolling` (giải lại LP mỗi 15 phút; hàm mục tiêu gồm tiền điện năng, phí công suất đỉnh và khoảng đệm trước
   giờ rời, xem dưới), `LP-basic` (LP-rolling bản đầu, chỉ tiền điện năng: để đo tác dụng của hai cải tiến),
-  `LP-rolling-nofc` (đúng LP-rolling nhưng không dùng dự báo: chênh lệch với LP-rolling là giá trị của dự báo), và `Offline-optimal`
+  `LP-rolling-nofc` (đúng LP-rolling nhưng không dùng dự báo: chênh lệch với LP-rolling là giá trị của dự báo),
+  `LP-hybrid` (Hybrid LP + LLF, xem dưới), và `Offline-optimal`
   (một LP cho cả giai đoạn, biết trước mọi xe; là cận dưới chi phí, chỉ chạy ở kịch bản `oracle`).
 * **Quét nhiều mức P_max** (`P_MAX_LIST`, mặc định 20–40 kW) để thấy đánh đổi giữa chi phí và năng lượng không đáp ứng.
 * **Biểu giá khớp với dữ liệu: SCE TOU-EV-4** (Southern California Edison, biểu giá cho hệ thống sạc xe điện đo đếm riêng,
@@ -138,8 +139,10 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
   * tham số theo mùa giá điện (`LP_LATE_PENALTY`, `LP_DEMAND_BY_SEASON`, khóa là tên mùa trong `TARIFFS`): dùng chung
     giá trị mùa đông thì mùa hè LP dồn tải vào giờ cao điểm 12–18 giờ ($0,26668/kWh). Giá trị mùa hè được chọn lại trên
     06–09/2018 (trước mọi khoảng kiểm thử) bằng `python tools/tune_lp_season.py --season "Mùa hè" --start 2018-06-01
-    --end 2018-10-01 --pmax 60 80` (P_max gấp đôi vì hè 2018 tải trạm gấp đôi; kết quả ở `results/tune_lp_summer.csv`):
-    tắt phí đỉnh trong hàm mục tiêu, giữ mức phạt 0,5 $/kWh.
+    --end 2018-10-01 --pmax 60 80 240` (60/80 kW tương ứng 30/40 kW vì hè 2018 tải trạm gấp đôi, 240 kW là giới hạn lỏng;
+    kết quả ở `results/tune_lp_summer.csv`; thêm `--hybrid` để chọn cho Hybrid): tắt phí đỉnh trong hàm mục tiêu, giữ mức
+    phạt 0,5 $/kWh. Cả LP lẫn Hybrid đều ra tắt: bật phí đỉnh làm hóa đơn hè 2018 thấp hơn nhưng thiếu nhiều kWh hơn (hè 2018
+    rất đông), nên đắt hơn theo mức phạt 10 $/kWh. Tương tự, `tools/tune_lp_forecast.py` chọn trên cả 30, 40 và 120 kW.
   * dùng dự báo ngoài mẫu (Random Forest, tham số `fc` của `run_lp_policy`; run_03 và run_05 truyền vào):
     phần đệm chống dồn tải chỉ bật cho xe mà dự báo còn ≥ `LP_GATE_ARRIVALS` = 0,5 xe đến trước giờ rời của nó;
     phần đệm cho độ bất định của giờ rời `LP_SAFETY_UNC_H` (declared 1 giờ, oracle và predicted 0) luôn bật;
@@ -150,6 +153,12 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
     tăng vì LP dùng công suất tới mức tải dự báo cả khi đỉnh thực của tháng thấp hơn (mục 5.11 của báo cáo).
 * Kết quả: `results/schedule_summary.csv` (mọi kịch bản × P_max), `figures/schedule_tradeoff.png` (đánh đổi theo P_max),
   `schedule_comparison.png` và `schedule_load_profile_day.png` (ở `P_MAX_KW`).
+* **Hybrid LP + LLF** (`run_lp_policy(..., topup=True)`): giữ kế hoạch của LP-rolling, rồi ở mỗi bước dùng phần công
+  suất còn dư dưới đỉnh tháng đã đạt (phí đỉnh đã trả) để sạc tiếp các xe còn nhận điện, xe có độ trễ cho phép nhỏ trước
+  như LLF; xe tự ngừng nhận khi đầy. Không có tham số mới, không làm đỉnh tháng vượt mức đã đạt. Kiểm tra trên khoảng kiểm
+  định 25/01–21/03/2019 trước khi đánh giá: `python tools/tune_hybrid.py` (`results/tune_hybrid.csv`). Gộp 18 cửa sổ
+  (predicted, 40 kW), Hybrid giảm ~1.700 kWh thiếu so với LP-rolling (18/18 cửa sổ) với chi phí +0,8%, vẫn thiếu hơn LLF
+  ~380 kWh; khi giới hạn lỏng nó giữ phần quản lý phí đỉnh của LP (mục 5.13 của báo cáo).
 * **Độ nhạy theo P_max** (`run_06_pmax_sweep.py`): quét P_max 30–120 kW trên khoảng kiểm thử chính cho FCFS-Capped, EDF,
   LLF, LP-basic, LP-rolling, LP-rolling-nofc và tối ưu biết trước, đánh giá cùng lúc chi phí và chất lượng phục vụ (% năng lượng,
   kWh thiếu, % xe sạc đủ trước giờ rời); thử thêm mức phạt `BIG_M` gấp 10 (`results/pmax_bigm_check.csv`). In "KHỚP" nếu các

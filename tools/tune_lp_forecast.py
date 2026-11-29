@@ -18,7 +18,7 @@ from src import scheduling as S
 from src import session_model as SM
 from src import timeaxis as T
 
-PMAX = [30.0, 40.0]
+PMAX = [30.0, 40.0, 120.0]          # 120 kW: giới hạn lỏng, để thấy tác dụng của mục tiêu đỉnh khi không bị P_max cắt
 GATES = [0.0, 0.5, 1.0, 2.0]
 UNC = [0.0, 1.0, 2.0, 3.0]
 ALPHAS = [None, 0.4, 0.5, 0.6, 0.8]

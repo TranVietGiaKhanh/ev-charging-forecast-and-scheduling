@@ -183,18 +183,13 @@ set_par("Lập lịch: khi biết đúng nhu cầu",
         f" và tiết kiệm {vn(sav, 1)}% chi phí điện (gồm phí công suất đỉnh) so với sạc không điều khiển, đồng thời giữ đỉnh tải "
         f"≤ 40 kW (so với {vn(peakU, 1)} kW). KTC 95% của mức tiết kiệm: {vn(bs.CI95_low, 1)} – {vn(bs.CI95_high, 1)}%." + cap_txt
         + off_txt)
-set_par("Khi chỉ có thông tin khai báo (sai lệch lớn)",
-        f"Khi chỉ có thông tin khai báo (sai lệch lớn), LP-rolling {'vẫn rẻ nhất nhưng ' if dl_cheapest else ''}đáp ứng "
-        f"{vn(dl_served, 2)}% năng lượng, thấp hơn LLF ({vn(llf_served, 2)}%) — chất lượng thông tin đầu vào quyết định lợi ích "
-        "của tối ưu hóa.")
+drop(["Khi chỉ có thông tin khai báo (sai lệch lớn)"])     # tóm tắt gọn: ý này nằm trong ý Hybrid và mục 5.12
 set_par(["Dự báo nhu cầu từng xe (mới)", "Dự báo nhu cầu từng xe: sai số"],
         f"Dự báo nhu cầu từng xe: sai số kWh giảm từ {vn(m_decl.MAE_kWh, 2)} (khai báo) xuống {vn(m_med.MAE_kWh, 2)} kWh; "
         f"nhờ đó LP-rolling ở 40 kW sạc thiếu {vn(u_pr, 1)} kWh thay vì {vn(u_dl, 1)} kWh (giảm {vn(red.estimate)}%)"
         + (f" và rẻ hơn ({usd(c_pr)} so với {usd(c_dl)}/kWh)" if c_pr < c_dl else "")
         + red_txt)
-set_par("Phí công suất đỉnh chiếm",
-        f"Phí công suất đỉnh chiếm {vn(dshare)}% hóa đơn khi sạc không điều khiển. Chỉ riêng giới hạn trạm ở 40 kW đã cắt "
-        f"{vn(ccut)}% phí này; {dem_txt}. {e2_txt}.")
+drop(["Chỉ riêng giới hạn trạm ở 40 kW đã cắt"])            # tóm tắt gọn: ý này nằm trong ý “Lập lịch” (mục 5.7 giữ chi tiết)
 set_par(["Dự báo số xe đến chỉ có ích", "Dự báo số xe đến và tải trạm giúp LP"],
         f"Dự báo số xe đến và tải trạm giúp LP ít: so với cùng LP không dùng dự báo, ở 40 kW {fv_txt} (mục 5.9).")
 set_par("Mô phỏng và so sánh các chiến lược lập lịch sạc dưới giới hạn",
@@ -230,8 +225,9 @@ set_par("Nguồn và cách áp dụng",
 # ------------------------------------------------------------------ 5.4
 i = find(els, "mốc so sánh", kind="t")
 drop_rows(i, {"LP+reserve(γ)", "LP+forecast(RF)", "LP+forecast(perfect)"})
-if not any(cells(r)[0] == NF for r in rows_of(els[i])):
-    els[i] = insert_rows(els[i], "Offline-optimal", [[NF, ""]])
+for pol in (NF, "LP-hybrid"):
+    if not any(cells(r)[0] == pol for r in rows_of(els[i])):
+        els[i] = insert_rows(els[i], "Offline-optimal", [[pol, ""]])
 for r in rows_of(els[i]):
     if cells(r)[0] == "LP-rolling":
         els[i] = els[i].replace(r, set_row(r, ["LP-rolling", "mỗi 15 phút giải lại LP với tầm nhìn tối đa 24 giờ, chỉ áp dụng nghiệm "
@@ -245,6 +241,9 @@ for r in rows_of(els[i]):
     if cells(r)[0] == NF:
         els[i] = els[i].replace(r, set_row(r, [NF, "đúng LP-rolling nhưng không dùng dự báo (khoảng đệm luôn bật, không mục tiêu "
                                                "đỉnh): chênh lệch với LP-rolling là giá trị của dự báo (mục 5.9)"]), 1)
+    if cells(r)[0] == "LP-hybrid":
+        els[i] = els[i].replace(r, set_row(r, ["LP-hybrid", "LP-rolling, rồi dùng công suất dư dưới đỉnh tháng đã đạt để sạc tiếp các "
+                                               "xe còn nhận điện, ưu tiên như LLF (mục 5.13)"]), 1)
 set_par("min   Σ_i Σ_t", "min   Σ_i Σ_t (giá_t + ε·(t − k) + π·1[t ≥ d̂_i − B_i]) · p(i,t) · Δt  +  Σ_m λ_m · z_m  +  M · Σ_i s(i)")
 set_par("s.t.  Σ_i p(i,t)", "s.t.  Σ_i p(i,t) ≤ P_max,   Σ_i p(i,t) − z_m ≤ max(Z_m, α·L̂_max)   (mọi bước t thuộc tháng m)")
 set_par("với Δt = 0,25 giờ",
@@ -271,6 +270,8 @@ set_par("với Δt = 0,25 giờ",
 i = find(els, "Đề tài xây dựng một quy trình hoàn chỉnh")
 if "LP có chừa công suất dự phòng theo dự báo" in markup(els[i]):
     els[i] = rewrite(els[i], [("LP có chừa công suất dự phòng theo dự báo", "LP-rolling có và không dùng dự báo")])
+if "Hybrid LP + LLF" not in markup(els[i]):
+    els[i] = rewrite(els[i], [("LP-rolling có và không dùng dự báo", "LP-rolling có và không dùng dự báo, Hybrid LP + LLF")])
 i = find(els, "Mục 5.5 cho thấy thông tin sai")
 if "Vì vậy bản cập nhật bổ sung mô hình dự báo" in markup(els[i]):
     els[i] = rewrite(els[i], [("Vì vậy bản cập nhật bổ sung mô hình dự báo", "Vì vậy đề tài xây dựng mô hình dự báo")])
@@ -300,8 +301,9 @@ hdr = rows_of(els[i])[0]
 els[i] = els[i].replace(hdr, set_row(hdr, ["Chiến lược", "oracle: $/kWh", "oracle: % năng lượng", "declared: $/kWh",
                                            "declared: % năng lượng", "Tiết kiệm (oracle)"]), 1)
 drop_rows(i, {"LP+reserve(g=0.1)", "LP+reserve(g=0.2)", "LP+forecast(RF)", "LP+forecast(perfect)"})
-if not any(cells(r)[0] == NF for r in rows_of(els[i])):
-    els[i] = insert_rows(els[i], "Offline-optimal", [[NF] + [""] * 5])
+for pol in (NF, "LP-hybrid"):
+    if not any(cells(r)[0] == pol for r in rows_of(els[i])):
+        els[i] = insert_rows(els[i], "Offline-optimal", [[pol] + [""] * 5])
 rows = []
 for r in rows_of(els[i])[1:]:
     lab = cells(r)[0]; pol = lab
@@ -406,6 +408,8 @@ label = {"LP-rolling so với FCFS-Uncontrolled": "LP so với không điều kh
          "predicted so với declared (LP-rolling)": "Dự báo từng xe so với khai báo: giảm thiếu",
          "LLF so với LP-rolling": "LLF so với LP: giảm thiếu",
          "LP-rolling so với LP-rolling-nofc": "LP dùng dự báo so với không dự báo",
+         "LP-hybrid so với LP-rolling": "Hybrid so với LP-rolling",
+         "LLF so với LP-hybrid": "LLF so với Hybrid: giảm thiếu",
          "LP-rolling so với LP-basic": "LP cải tiến so với LP cơ bản"}
 order = list(label)
 sch = bt[bt.comparison.isin(order)].copy(); sch["_o"] = sch.comparison.map(order.index)
@@ -413,7 +417,7 @@ rows17 = []
 for _, r in sch.sort_values("_o", kind="stable").iterrows():
     unit, d = ("%", 2) if r.metric.startswith("%") else (" kWh", 1)
     v = lambda x: vn(x, 2) if 0 < abs(x) < 0.05 else vn(x, d)
-    lab = label[r.comparison] + ((": tiết kiệm" if "chi phí" in r.metric else ": giảm thiếu") if "nofc" in r.comparison or "LP-basic" in r.comparison else "")
+    lab = label[r.comparison] + ((": tiết kiệm" if "chi phí" in r.metric else ": giảm thiếu") if "nofc" in r.comparison or "LP-basic" in r.comparison or "hybrid so" in r.comparison else "")
     rows17.append([lab, r.config.replace(f"{C.TARIFF}, ", ""), f"{v(r.estimate)}{unit}", f"{v(r.CI95_low)} – {v(r.CI95_high)}{unit}",
                    str(int(r.days_differ)), r.significant_95.capitalize()])
 retable("Bảng 17.", ["Kết luận được kiểm định (“giảm thiếu” = kWh thiếu giảm được)", "Cấu hình", "Ước lượng", "KTC 95%",

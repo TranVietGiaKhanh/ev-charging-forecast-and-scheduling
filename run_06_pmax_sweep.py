@@ -32,8 +32,9 @@ WIN_INFOS = ["oracle", "predicted"]
 
 # màu theo chiến lược (bảng màu tham chiếu, thứ tự cố định) + hình điểm làm mã hóa phụ khi in đen trắng
 STYLE = {"LP-rolling": ("#2a78d6", "o"), "LP-basic": ("#eb6834", "s"), "LLF": ("#1baf7a", "^"), "EDF": ("#eda100", "D"),
-         "FCFS-Capped": ("#e87ba4", "v"), "LP-rolling-nofc": ("#008300", "P"), "Offline-optimal": ("#6250d6", "X")}
-TRADE = ["FCFS-Capped", "LLF", "LP-basic", "LP-rolling", "Offline-optimal"]     # ít đường hơn cho biểu đồ phân tán
+         "FCFS-Capped": ("#e87ba4", "v"), "LP-rolling-nofc": ("#008300", "P"), "Offline-optimal": ("#6250d6", "X"),
+         "LP-hybrid": ("#e34948", "h")}
+TRADE = ["FCFS-Capped", "LLF", "LP-basic", "LP-rolling", "LP-hybrid", "Offline-optimal"]     # ít đường hơn cho biểu đồ phân tán
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 W = 3.4                     # inch mỗi ô: hình ~10 inch, thu vào trang Word (~6 inch) chữ còn đọc được
 
@@ -209,7 +210,8 @@ def window_job(a):
     P = S.Problem(sim, info, defaults, C.TARIFF, t0=w0)
     res = [S.run_priority_policy(P, "fcfs", np.inf, "FCFS-Uncontrolled"), S.run_priority_policy(P, "fcfs", p, "FCFS-Capped"),
            S.run_priority_policy(P, "llf", p, "LLF"), S.run_lp_policy(P, p, "LP-rolling", verbose=False, fc=fc),
-           S.run_lp_policy(P, p, "LP-basic", verbose=False, demand=False, safety=False)]
+           S.run_lp_policy(P, p, "LP-basic", verbose=False, demand=False, safety=False),
+           S.run_lp_policy(P, p, "LP-hybrid", verbose=False, fc=fc, topup=True)]
     t = pd.DataFrame([S.summarize(P, r, p) for r in res])
     base = t.loc[t.policy == "FCFS-Uncontrolled", "total_cost_USD"].iloc[0]
     t["cost_saving_vs_uncontrolled_%"] = (100 * (base - t.total_cost_USD) / base).round(2)
