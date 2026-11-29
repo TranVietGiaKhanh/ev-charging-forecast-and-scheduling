@@ -32,14 +32,14 @@ TRAIN_END = "2019-03-21 23:00"
 TEST_START = "2019-03-22 00:00"           # kiểm thử: 22/03 - 30/04/2019 (nằm sau toàn bộ tập huấn luyện)
 TEST_END = "2019-04-30 23:00"
 
-# MÔ PHỎNG LẬP LỊCH (run_03) chạy trên đúng khoảng kiểm thử -> dự báo dùng cho LP+reserve luôn là ngoài mẫu
+# MÔ PHỎNG LẬP LỊCH (run_03) chạy trên đúng khoảng kiểm thử -> dự báo dùng cho LP luôn là ngoài mẫu
 SIM_START = TEST_START                    # lấy các phiên cắm sạc từ mốc này ...
 SIM_END = "2019-05-01 00:00"              # ... đến trước mốc này (khoảng kiểm thử chính giữ nguyên 22/03-30/04/2019)
 
 # ----------------------------------------------------------------- dự báo
 SEED = 42
 CV_SPLITS = 4                             # số fold của TimeSeriesSplit khi chọn siêu tham số
-RESERVE_MODEL = "RandomForest"            # mô hình dự báo N_t dùng để chừa công suất dự phòng
+FORECAST_MODEL = "RandomForest"           # mô hình dự báo N, L mà LP-rolling dùng (bật khoảng đệm, mục tiêu đỉnh)
 
 # ----------------------------------------------------------------- lập lịch
 DT_H = 0.25                               # bước thời gian 15 phút = 0,25 giờ
@@ -114,14 +114,6 @@ LP_SAFETY_UNC_H = {"oracle": 0.0, "declared": 1.0, "predicted": 0.0}
 LP_PEAK_ALPHA = 0.8
 LP_PEAK_COEF = "proxy"
 LP_LATE_PENALTY = {"Mùa đông": 0.5, "Mùa hè": 0.5}   # phạt sạc trong khoảng đệm ($/kWh), nhỏ hơn BIG_M; hè: 0,5 tốt nhất trong {0; 0,1; 0,2; 0,5}
-# LP+forecast: phạt thiếu hụt của "xe ảo" (xe dự báo sẽ đến). Lớn hơn mọi chênh lệch giá điện (< 0,21 $/kWh) để LP
-# sẵn sàng trả thêm tiền điện nhằm chừa chỗ, nhưng nhỏ hơn BIG_M để xe thật luôn được ưu tiên.
-BIG_M_FORECAST = 1.0                      # $/kWh
-
-# Công suất dự phòng theo dự báo số xe đến: R_t = gamma * P_max
-RESERVE_GAMMAS = [0.1, 0.2]
-RESERVE_QUANTILE = 0.75                   # "nhiều xe đến" = vượt phân vị 75% của tập huấn luyện
-
 # Kiểm thử nhiều giai đoạn (run_05_backtest.py, rolling-origin): các cửa sổ LIÊN TIẾP theo giờ địa phương, cửa sổ cuối là
 # khoảng kiểm thử chính. Với mỗi cửa sổ, mọi mô hình (dự báo, mô hình từng xe, giá trị mặc định) chỉ học từ dữ liệu TRƯỚC
 # cửa sổ đó (từ TRAIN_START); phân vị của mô hình từng xe chọn trên BACKTEST_VAL_DAYS ngày ngay trước cửa sổ.

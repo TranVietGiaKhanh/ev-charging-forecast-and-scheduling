@@ -2,10 +2,6 @@
   "N/Ridge": {
     "m__alpha": 100
   },
-  "N/DecisionTree": {
-    "m__max_depth": 8,
-    "m__min_samples_leaf": 10
-  },
   "N/RandomForest": {
     "m__max_depth": 8,
     "m__min_samples_leaf": 3
@@ -21,10 +17,6 @@
   },
   "L/Ridge": {
     "m__alpha": 100
-  },
-  "L/DecisionTree": {
-    "m__max_depth": 6,
-    "m__min_samples_leaf": 10
   },
   "L/RandomForest": {
     "m__max_depth": 8,

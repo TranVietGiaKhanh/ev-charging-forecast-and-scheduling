@@ -24,7 +24,6 @@ from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.tree import DecisionTreeRegressor
 
 from . import config as C
 from . import timeaxis as T
@@ -119,10 +118,6 @@ def build_sklearn_models(y):
         "Ridge": (
             Pipeline([("prep", make_preprocessor(y, True)), ("m", Ridge())]),
             {"m__alpha": [0.1, 1, 10, 100]}),
-        "DecisionTree": (
-            Pipeline([("prep", make_preprocessor(y, False)),
-                      ("m", DecisionTreeRegressor(random_state=C.SEED))]),
-            {"m__max_depth": [3, 4, 5, 6, 8], "m__min_samples_leaf": [2, 5, 10]}),
         "RandomForest": (
             Pipeline([("prep", make_preprocessor(y, False)),
                       ("m", RandomForestRegressor(n_estimators=300, random_state=C.SEED, n_jobs=-1))]),
@@ -131,15 +126,7 @@ def build_sklearn_models(y):
 
 
 def baseline_predictions(y, train, test):
-    # trung bình lịch sử theo (giờ, thứ) - tính trên tập train
-    table = train.groupby(["hour", "dow"])[y].mean().rename("p").reset_index()
-    ha = test[["hour", "dow"]].merge(table, how="left", on=["hour", "dow"])["p"]
-    ha = ha.fillna(train[y].mean()).values
-    return {
-        "SeasonalNaive_24h": test[f"{y}_lag24"].values,
-        "SeasonalNaive_168h": test[f"{y}_lag168"].values,
-        "HistAvg_hour_dow": ha,
-    }
+    return {"SeasonalNaive_24h": test[f"{y}_lag24"].values}
 
 
 def metrics(y_true, y_pred):
@@ -182,8 +169,7 @@ def run():
     rows, test_preds, insample = [], {}, {}
     best_params = {}
     for y, ylabel in TARGETS.items():
-        cols = feature_cols(y)
-        Xtr, yte = train[cols], test[y].values
+        yte = test[y].values
         preds, fitted, params = fit_target(y, train, test)
         best_params.update({f"{y}/{k}": v for k, v in params.items()})
         mlp = fitted["MLP"]
@@ -206,16 +192,6 @@ def run():
                          "improve_vs_SN24_%": 100 * (mae_ref - mae) / mae_ref})
         test_preds[y] = pd.DataFrame({"actual": yte, **{k: np.clip(v, 0, None) for k, v in preds.items()}},
                                      index=test.index)
-
-        # ---- dự báo trong mẫu (train) cho mô hình dùng để chừa công suất dự phòng
-        if y == "N":
-            m = fitted[C.RESERVE_MODEL]
-            nhat = pd.concat([
-                pd.Series(np.clip(m.predict(Xtr), 0, None), index=train.index),
-                pd.Series(np.clip(preds[C.RESERVE_MODEL], 0, None), index=test.index)])
-            pd.DataFrame({"N_hat": nhat,
-                          "split": ["train(in-sample)"] * len(train) + ["test"] * len(test)}
-                         ).rename_axis("timestamp_utc").to_csv(C.RESULTS / "N_hat_hourly.csv")
 
         # ---- hình dự báo
         plt.figure(figsize=(11, 3.8))
@@ -240,4 +216,4 @@ def run():
     for y in TARGETS:
         print(f"\nMục tiêu {y} ({TARGETS[y]})")
         print(res[res.target == y].drop(columns="target").to_string(index=False))
-    print("\nĐã lưu: results/forecast_metrics.csv, forecast_predictions_test.csv, N_hat_hourly.csv, figures/*.png")
+    print("\nĐã lưu: results/forecast_metrics.csv, forecast_predictions_test.csv, figures/*.png")

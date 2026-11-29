@@ -88,7 +88,7 @@ i = find(els, "Bảng 2.") + 1
 els[i] = table(els[i], ["Bước", "Số phiên còn lại"], [[r.step, vn(r.sessions)] for r in log.itertuples()])
 dup = int(log.sessions.iloc[0] - log.sessions.iloc[1])
 other = int(log.sessions.iloc[1] - log.sessions.iloc[-1])
-set_par(["phiên bị loại đều là bản trùng", "phiên bị loại là bản trùng"],
+set_par("phiên bị loại là bản trùng",
         f"{vn(dup)} phiên bị loại là bản trùng (các file tải chồng lên nhau, gồm dữ liệu tháng 3/2019 tải từ trước). "
         + ("Không có phiên nào bị loại vì lỗi dữ liệu. " if other == 0 else f"{vn(other)} phiên bị loại vì lỗi dữ liệu (Bảng 2). ")
         + "Một lỗi quan trọng đã được sửa: với pandas 3.x, nếu để pandas tự đoán định dạng ngày thì phần lớn chuỗi kiểu "

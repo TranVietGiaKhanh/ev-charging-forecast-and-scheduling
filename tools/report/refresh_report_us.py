@@ -24,16 +24,13 @@ bt = pd.read_csv(R / "stats_bootstrap.csv")
 sm = pd.read_csv(R / "session_model_metrics.csv")
 ch = json.loads((R / "session_model_choice.json").read_text(encoding="utf-8"))
 ses = pd.read_csv(C.DATA_PROC / "sessions.csv", parse_dates=["connect", "disconnect"])
-RF, PF = "LP+forecast(RandomForest)", "LP+forecast(perfect)"
+NF = "LP-rolling-nofc"                                         # cùng LP nhưng không dùng dự báo
 g = lambda i, p, pol, c: float(new.loc[(i, float(p), pol), c])
 def B(comp, cfg, metric=None):
     r = bt[(bt.comparison == comp) & (bt.config == cfg)]
     if metric:
         r = r[r.metric == metric]
     assert len(r) == 1, (comp, cfg, metric); return r.iloc[0]
-def gap(p):
-    lp, rf, off = (g("oracle", p, x, "unmet_energy_kWh") for x in ("LP-rolling", RF, "Offline-optimal"))
-    return 100 * (lp - rf) / (lp - off) if lp - off > 1e-6 else float("nan")
 def rng(ps):
     ps = list(ps)
     return "–".join(str(p) for p in (ps[0], ps[-1])) if len(ps) > 1 else str(ps[0])
@@ -55,6 +52,14 @@ def drop(keys):
     for k in keys:
         if has(k):
             del els[find(els, k)]
+def drop_rows(i, labels):
+    """Xóa các dòng có ô đầu thuộc labels khỏi bảng els[i], tô lại màu xen kẽ."""
+    rs = rows_of(els[i])
+    keep = [rs[0]] + [shade(r, j % 2 == 1) for j, r in enumerate(r for r in rs[1:] if cells(r)[0] not in labels)]
+    els[i] = els[i][:els[i].index(rs[0])] + "".join(keep) + els[i][els[i].rindex(rs[-1]) + len(rs[-1]):]
+def refill(i, data):
+    """Dựng lại bảng els[i] với dòng tiêu đề cũ và dữ liệu mới (số dòng tùy ý)."""
+    els[i] = table(els[i], cells(rows_of(els[i])[0]), data)
 def retable(cap_key, header, rows):
     """Dựng lại bảng ngay sau chú thích cap_key (giữ định dạng của bảng cũ)."""
     i = find(els, cap_key) + 1
@@ -79,35 +84,19 @@ red = B("predicted so với declared (LP-rolling)", f"{C.TARIFF}, 40 kW")
 pred_better_all = all(g("predicted", p, "LP-rolling", "unmet_energy_kWh") < g("declared", p, "LP-rolling", "unmet_energy_kWh") for p in PL)
 pred_cheaper_all = all(g("predicted", p, "LP-rolling", "cost_per_kWh_USD") < g("declared", p, "LP-rolling", "cost_per_kWh_USD") for p in PL)
 pred_sig_all = all(B("predicted so với declared (LP-rolling)", f"{C.TARIFF}, {p} kW").significant_95 == "có" for p in PL)
-fc = {p: B(f"{RF} so với LP-rolling", f"{C.TARIFF}, oracle, {p} kW") for p in (20, 25, 30)}
-pf = {p: B(f"{PF} so với {RF}", f"{C.TARIFF}, oracle, {p} kW") for p in (20, 25, 30)}
-sig = [p for p in (20, 25, 30) if fc[p].significant_95 == "có"]
-nsig = [p for p in (20, 25, 30) if p not in sig]
-gp = {p: gap(p) for p in (20, 25, 30)}
-fc_sig = bt[(bt.comparison == f"{RF} so với LP-rolling") & (bt.significant_95 == "có")]
-pf_sig = [p for p, r in pf.items() if r.significant_95 == "có"]
+# giá trị của dự báo trong LP: LP-rolling so với cùng LP không dùng dự báo (40 kW)
+fval = {i_: (B("LP-rolling so với LP-rolling-nofc", f"{C.TARIFF}, {i_}, 40 kW", "kWh thiếu giảm được"),
+           B("LP-rolling so với LP-rolling-nofc", f"{C.TARIFF}, {i_}, 40 kW", "% tiết kiệm chi phí")) for i_ in C.INFO_SCENARIOS}
+def fv_one(i_):
+    u, c = fval[i_]
+    return (f"{i_}: kWh thiếu {'giảm' if u.estimate >= 0 else 'tăng'} {vn(abs(u.estimate), 1)} kWh"
+            f"{'' if u.significant_95 == 'có' else ' (không có ý nghĩa)'}, chi phí {'giảm' if c.estimate >= 0 else 'tăng'} "
+            f"{vn(abs(c.estimate), 2)}%{'' if c.significant_95 == 'có' else ' (không có ý nghĩa)'}")
+fv_txt = "; ".join(fv_one(i_) for i_ in C.INFO_SCENARIOS)
 low = [g(i_, p, pol, "unmet_energy_kWh") for i_ in ("oracle", "declared", "predicted") for p in (20, 25)
        for pol in ("FCFS-Capped", "EDF", "LLF", "LP-rolling")]
 m_decl, m_med, m_q = sm.iloc[1], sm.iloc[2], sm.iloc[3]
 qk, qd = vn(ch["q_kwh"], 2), vn(ch["q_dur"], 2)
-res = {gm: (B(f"LP+reserve(g={gm}) so với LP-rolling", f"{C.TARIFF}, declared, 40 kW", "kWh thiếu giảm được"),
-            B(f"LP+reserve(g={gm}) so với LP-rolling", f"{C.TARIFF}, declared, 40 kW", "% tiết kiệm chi phí")) for gm in C.RESERVE_GAMMAS}
-res_any = any(u.significant_95 == "có" or c.significant_95 == "có" for u, c in res.values())
-res_short = "LP+reserve chỉ có tác dụng nhỏ, không ổn định" if res_any else "LP+reserve không tạo khác biệt"
-def res_one(gm):
-    u, c = res[gm]
-    if u.significant_95 == "không" and c.significant_95 == "không":
-        return f"mức {vn(100 * gm)}% không có ý nghĩa thống kê"
-    return (f"mức {vn(100 * gm)}% giảm {vn(u.estimate, 1)} kWh thiếu (KTC {vn(u.CI95_low, 1)} – {vn(u.CI95_high, 1)}) "
-            f"và thay đổi chi phí {vn(-c.estimate, 2)}%")
-res_long = (f"{res_short}: ở kịch bản declared 40 kW, " + "; ".join(res_one(gm) for gm in C.RESERVE_GAMMAS) + "."
-            if res_any else "LP+reserve không có tác dụng (KTC chứa 0).")
-sig_txt = lambda ps: f"ở {rng(ps)} kW" if ps else "ở không mức P_max nào"
-gtxt = lambda ps: "–" if not ps else rpct(min(gp[p] for p in ps), max(gp[p] for p in ps))
-pf_txt = ("Dự báo RF và dự báo hoàn hảo không phân biệt được ở mọi mức P_max." if not pf_sig else
-          f"Dự báo hoàn hảo tốt hơn RF có ý nghĩa {sig_txt(pf_sig)} (" +
-          ", ".join(f"{p} kW: {vn(pf[p].estimate, 1)} kWh, KTC {vn(pf[p].CI95_low, 2)} – {vn(pf[p].CI95_high, 1)}" for p in pf_sig) +
-          "), còn ở các mức khác hai dự báo không phân biệt được.")
 # phí công suất đỉnh ở 40 kW, kịch bản oracle
 dem = {pol: (g("oracle", 40, pol, "energy_cost_USD"), g("oracle", 40, pol, "demand_cost_USD"), g("oracle", 40, pol, "total_cost_USD"))
        for pol in ("FCFS-Uncontrolled", "FCFS-Capped", "LLF", "LP-basic", "LP-rolling", "Offline-optimal")}
@@ -119,7 +108,6 @@ ecut = 100 * (eU - eL) / eU
 win = next(s for s in TF["seasons"] if pd.Timestamp(C.SIM_START).month in s["months"])
 wpr = dict(zip(win["weekday_start_h"], win["weekday_price"]))
 past = ses[ses.disconnect < T.utc(C.SIM_START)]
-kdef, ddef = past.kwh_delivered.median(), (past.disconnect - past.connect).dt.total_seconds().median() / 3600
 hi = [35, 40]
 gap_hi = {p: g("oracle", p, "LP-rolling", "unmet_energy_kWh") - g("oracle", p, "Offline-optimal", "unmet_energy_kWh") for p in hi}
 llf_hi = {p: g("oracle", p, "LLF", "unmet_energy_kWh") for p in hi}
@@ -158,18 +146,10 @@ lb_txt = ("So với LP-basic, LP cải tiến giảm kWh thiếu ở 40 kW (" +
           "; ".join(f"{i_}: {vn(u.estimate, 1)} kWh{nsig_(u)}" for i_, (c, u) in lb.items()) + "); về chi phí, LP cải tiến " +
           "; ".join(f"{'rẻ hơn' if c.estimate > 0 else 'đắt hơn'} {vn(abs(c.estimate), 2)}% ở {i_}{nsig_(c)}" for i_, (c, u) in lb.items()) + ".")
 gap40_basic = g("oracle", 40, "LP-basic", "unmet_energy_kWh") - g("oracle", 40, "Offline-optimal", "unmet_energy_kWh")
-print(f"eq={eq} sav={sav:.2f} red={red.estimate:.1f} sig={sig} pf_sig={pf_sig} res_any={res_any} demand share={dshare:.1f}% "
+print(f"eq={eq} sav={sav:.2f} red={red.estimate:.1f} demand share={dshare:.1f}% "
       f"demand cut={dcut:.1f}% energy cut={ecut:.1f}% fallbacks={fallbacks}")
 
 # ------------------------------------------------------------------ tóm tắt và mục tiêu
-i = find(els, "Đề tài xây dựng một quy trình hoàn chỉnh")
-if "biểu giá điện 3 bậc" in markup(els[i]):
-    els[i] = rewrite(els[i], [("biểu giá điện 3 bậc", "biểu giá điện theo giờ có phí công suất đỉnh của nơi lấy dữ liệu (SCE TOU-EV-4, California)")])
-i = find(els, "Version 1 mở rộng dữ liệu")
-m = re.search(r"áp dụng biểu giá bán lẻ điện riêng cho sạc xe điện \([^)]*\)", markup(els[i]))
-if m:
-    els[i] = rewrite(els[i], [(m.group(), "áp dụng biểu giá điện khớp với nơi lấy dữ liệu (SCE TOU-EV-4, biểu giá nhóm tác giả "
-                                         "ACN dùng cho trạm Caltech)")])
 set_par("Lập lịch: khi biết đúng nhu cầu",
         "Lập lịch: khi biết đúng nhu cầu, LP-rolling "
         + (f"**đạt đúng nghiệm tối ưu biết trước** ở P_max = {rng(eq)} kW" if eq else
@@ -185,13 +165,11 @@ set_par("Dự báo nhu cầu từng xe (mới)",
         f"nhờ đó LP-rolling ở 40 kW sạc thiếu {vn(u_pr, 1)} kWh thay vì {vn(u_dl, 1)} kWh (giảm {vn(red.estimate)}%)"
         + (f" và rẻ hơn ({usd(c_pr)} so với {usd(c_dl)}/kWh)" if c_pr < c_dl else "")
         + red_txt)
-set_par(["Khung giờ mới (cao điểm buổi tối) làm mức tiết kiệm", "Phí công suất đỉnh chiếm"],
+set_par("Phí công suất đỉnh chiếm",
         f"Phí công suất đỉnh chiếm {vn(dshare)}% hóa đơn khi sạc không điều khiển. Chỉ riêng giới hạn trạm ở 40 kW đã cắt "
         f"{vn(ccut)}% phí này; LP-rolling, có phí đỉnh trong hàm mục tiêu, cắt {vn(dcut)}%, {e_txt} so với sạc không điều khiển.")
-set_par("Dự báo số xe đến chỉ có ích",
-        f"Dự báo số xe đến chỉ có ích trong một số điều kiện: {res_short}; LP+forecast (mới) bù được {gtxt(sig)}% khoảng cách "
-        f"giữa LP-rolling và tối ưu biết trước {sig_txt(sig)} (có ý nghĩa thống kê)"
-        + (", còn ở 35–40 kW LP vốn đã tối ưu." if opt_hi else "."))
+set_par(["Dự báo số xe đến chỉ có ích", "Dự báo số xe đến và tải trạm giúp LP"],
+        f"Dự báo số xe đến và tải trạm giúp LP ít: so với cùng LP không dùng dự báo, ở 40 kW {fv_txt} (mục 5.9).")
 set_par("Mô phỏng và so sánh các chiến lược lập lịch sạc dưới giới hạn",
         "Mô phỏng và so sánh các chiến lược lập lịch sạc dưới giới hạn công suất trạm và biểu giá điện của nơi lấy dữ liệu "
         "(SCE TOU-EV-4: giá theo giờ và phí công suất đỉnh).")
@@ -210,7 +188,7 @@ retable("Bảng 8.", ["Khung giờ", "Giờ áp dụng", "Mùa hè (01/06–30/0
     ["Thấp điểm", "0:00–8:00 và 23:00–24:00, thứ 2–6", usd(pz(su, 0), 5) + "/kWh", usd(pz(wi, 0), 5) + "/kWh"],
     ["Cuối tuần", "cả ngày, thứ 7 và Chủ nhật", usd(su["weekend_price"], 5) + "/kWh", usd(wi["weekend_price"], 5) + "/kWh"],
     ["Phí công suất đỉnh", "đỉnh 15 phút trong tháng", f"${vn(TF['demand_charge'], 2)}/kW/tháng", f"${vn(TF['demand_charge'], 2)}/kW/tháng"]])
-set_par(["Cấp điện áp và mức giá", "Nguồn và cách áp dụng"],
+set_par("Nguồn và cách áp dụng",
         "**Nguồn và cách áp dụng.** Đây là biểu giá nhóm tác giả ACN dùng với chính dữ liệu Caltech: Lee và cộng sự, “Adaptive "
         "Charging Networks: A Framework for Smart Electric Vehicle Charging”, IEEE Transactions on Smart Grid, 2021, mục VI-D, "
         "Bảng III (arxiv.org/abs/2012.02636); và file sce_tou_ev_4_march_2019.json trong thư viện mô phỏng acnportal của nhóm "
@@ -224,8 +202,9 @@ set_par(["Cấp điện áp và mức giá", "Nguồn và cách áp dụng"],
 
 # ------------------------------------------------------------------ 5.4
 i = find(els, "mốc so sánh", kind="t")
-if not any(cells(r)[0] == "LP-basic" for r in rows_of(els[i])):
-    els[i] = insert_rows(els[i], "LP+reserve", [["LP-basic", ""]])
+drop_rows(i, {"LP+reserve(γ)", "LP+forecast(RF)", "LP+forecast(perfect)"})
+if not any(cells(r)[0] == NF for r in rows_of(els[i])):
+    els[i] = insert_rows(els[i], "Offline-optimal", [[NF, ""]])
 for r in rows_of(els[i]):
     if cells(r)[0] == "LP-rolling":
         els[i] = els[i].replace(r, set_row(r, ["LP-rolling", "mỗi 15 phút giải lại LP với tầm nhìn tối đa 24 giờ, chỉ áp dụng nghiệm "
@@ -236,13 +215,11 @@ for r in rows_of(els[i]):
         els[i] = els[i].replace(r, set_row(r, ["LP-basic", "LP-rolling bản đầu: chỉ tiền điện năng, không phí đỉnh, không khoảng "
                                                "đệm (để đo tác dụng của hai cải tiến)"]), 1)
 for r in rows_of(els[i]):
-    if cells(r)[0] == "LP+forecast(RF)":
-        els[i] = els[i].replace(r, set_row(r, ["LP+forecast(RF)", "như LP-rolling, thêm mỗi giờ tương lai một “xe ảo” gộp N̂ xe điển "
-                                               "hình từ dự báo Random Forest; thiếu hụt của xe ảo bị phạt 1 $/kWh < M nên xe thật "
-                                               "luôn được ưu tiên (mục 5.9)"]), 1)
+    if cells(r)[0] == NF:
+        els[i] = els[i].replace(r, set_row(r, [NF, "đúng LP-rolling nhưng không dùng dự báo (khoảng đệm luôn bật, không mục tiêu "
+                                               "đỉnh): chênh lệch với LP-rolling là giá trị của dự báo (mục 5.9)"]), 1)
 set_par("min   Σ_i Σ_t", "min   Σ_i Σ_t (giá_t + ε·(t − k) + π·1[t ≥ d̂_i − B_i]) · p(i,t) · Δt  +  Σ_m λ_m · z_m  +  M · Σ_i s(i)")
-set_par("s.t.  Σ_i p(i,t)", "s.t.  Σ_i p(i,t) ≤ P_max − R_t,   Σ_i p(i,t) − z_m ≤ max(Z_m, α·L̂_max)   (mọi bước t thuộc "
-        "tháng m; R_t = 0 ở bước hiện tại)")
+set_par("s.t.  Σ_i p(i,t)", "s.t.  Σ_i p(i,t) ≤ P_max,   Σ_i p(i,t) − z_m ≤ max(Z_m, α·L̂_max)   (mọi bước t thuộc tháng m)")
 set_par("với Δt = 0,25 giờ",
         "với Δt = 0,25 giờ, M = 10 $/kWh (phạt năng lượng thiếu, gấp khoảng 37 lần giá cao nhất), ε = 0,00001 $/kWh mỗi bước chỉ "
         "để phá hòa (ưu tiên sạc sớm khi cùng giá). Giải bằng HiGHS (scipy.optimize.linprog)"
@@ -264,17 +241,22 @@ set_par("với Δt = 0,25 giờ",
         f"max(Z_m, α·L̂_max) là đã trả, với L̂_max là tải dự báo lớn nhất trong tầm nhìn và α = {vn(C.LP_PEAK_ALPHA or 0, 1)}. Ba "
         "tham số được chọn trên 25/01–21/03/2019 với dự báo ngoài mẫu của kiểm thử nhiều giai đoạn (tools/tune_lp_forecast.py).")
 
+i = find(els, "Khoảng mô phỏng: đúng khoảng kiểm thử")
+if "dự báo dùng cho LP+reserve" in markup(els[i]):
+    els[i] = rewrite(els[i], [("dự báo dùng cho LP+reserve", "dự báo LP-rolling dùng")])
+
 # ------------------------------------------------------------------ 5.5, 5.6
 set_par("Bảng 10.", f"Bảng 10. So sánh chiến lược ở P_max = 40 kW ({TF['name']}; chi phí gồm phí công suất đỉnh)")
 i = find(els, "oracle: % năng lượng", kind="t")
 hdr = rows_of(els[i])[0]
 els[i] = els[i].replace(hdr, set_row(hdr, ["Chiến lược", "oracle: $/kWh", "oracle: % năng lượng", "declared: $/kWh",
                                            "declared: % năng lượng", "Tiết kiệm (oracle)"]), 1)
-if not any(cells(r)[0] == "LP-basic" for r in rows_of(els[i])):
-    els[i] = insert_rows(els[i], "LP+reserve", [["LP-basic"] + [""] * 5])
+drop_rows(i, {"LP+reserve(g=0.1)", "LP+reserve(g=0.2)", "LP+forecast(RF)", "LP+forecast(perfect)"})
+if not any(cells(r)[0] == NF for r in rows_of(els[i])):
+    els[i] = insert_rows(els[i], "Offline-optimal", [[NF] + [""] * 5])
 rows = []
 for r in rows_of(els[i])[1:]:
-    lab = cells(r)[0]; pol = {"LP+forecast(RF)": RF}.get(lab, lab)
+    lab = cells(r)[0]; pol = lab
     dec = ("declared", 40.0, pol) in new.index
     rows.append([lab, usd(g("oracle", 40, pol, "cost_per_kWh_USD")), vn(g("oracle", 40, pol, "pct_energy_served"), 2),
                  usd(g("declared", 40, pol, "cost_per_kWh_USD")) if dec else "–",
@@ -289,7 +271,6 @@ els[i] = fill_rows(els[i], [[vn(p)] + sum([[usd(g("oracle", p, pol, "cost_per_kW
                                          for pol in ("LLF", "LP-rolling", "Offline-optimal")], []) for p in PL])
 
 # ------------------------------------------------------------------ 5.7: phí công suất đỉnh (thay phần so sánh khung giờ)
-set_par(["5.7. Ảnh hưởng của khung giờ giá điện", "5.7. Phí công suất đỉnh"], "5.7. Phí công suất đỉnh")
 set_par("Bảng 12.", "Bảng 12. Tiền điện năng và phí công suất đỉnh ở P_max = 40 kW (kịch bản biết đúng, 40 ngày)")
 retable("Bảng 12.", ["Chiến lược", "Tiền điện năng", "Phí công suất đỉnh", "Tổng", "Tiết kiệm so với không điều khiển"],
         [[pol, money(e), money(d), money(t), vn(100 * (1 - t / tU), 2) + "%"] for pol, (e, d, t) in dem.items()])
@@ -349,42 +330,33 @@ set_par("Ở mọi mức P_max, kịch bản predicted",
         f"thu hẹp được khoảng {vn(red.estimate)}% thiệt hại do thông tin sai.")
 
 # ------------------------------------------------------------------ 5.9
-set_par("LP+reserve (mục 5.4) dùng dự báo",
-        f"LP+reserve (mục 5.4) dùng dự báo theo kiểu bật/tắt và {res_short.replace('LP+reserve ', '', 1)} (mục 5.10). LP+forecast đưa "
-        "dự báo vào chính bài toán LP: tại mỗi bước, với mỗi giờ tương lai trong tầm nhìn, LP có thêm một “xe ảo” gộp N̂ xe điển "
-        f"hình (mỗi xe {vn(kdef, 2)} kWh và đỗ {vn(ddef, 2)} giờ, là trung vị trước khoảng mô phỏng; công suất tối đa N̂ × 7 kW). "
-        "Năng lượng thiếu của xe ảo bị phạt 1 $/kWh: lớn hơn mọi chênh lệch giá điện nên LP sẵn sàng trả thêm tiền để chừa chỗ, "
-        "nhưng nhỏ hơn M = 10 $/kWh nên xe thật luôn được ưu tiên. Xe ảo chỉ ảnh hưởng đến kế hoạch; công suất thực tế chỉ cấp "
-        "cho xe thật.")
-rows15 = []
-for p in (20, 25, 30):
-    lp, rf, pf_, off = (g("oracle", p, x, "unmet_energy_kWh") for x in ("LP-rolling", RF, PF, "Offline-optimal"))
-    rows15.append([f"{p} kW", vn(lp, 1), vn(rf, 1), vn(pf_, 1), vn(off, 1), "–" if gp[p] != gp[p] else vn(gp[p]) + "%",
-                   f"{usd(g('oracle', p, 'LP-rolling', 'cost_per_kWh_USD'))} → {usd(g('oracle', p, RF, 'cost_per_kWh_USD'))}"])
-retable("Bảng 15.", ["P_max", "LP-rolling", "LP + dự báo RF", "LP + dự báo hoàn hảo", "Tối ưu biết trước",
-                     "Phần khoảng cách được bù (RF)", "Chi phí LP → LP + RF ($/kWh)"], rows15)
-lp20, rf20 = g("oracle", 20, "LP-rolling", "unmet_energy_kWh"), g("oracle", 20, RF, "unmet_energy_kWh")
-set_par(["Với khung giờ cũ, LP+forecast bù được", "Với dự báo Random Forest, LP+forecast bù được"],
-        f"Với dự báo Random Forest, LP+forecast bù được {gtxt(sig)}% khoảng cách tới tối ưu biết trước {sig_txt(sig)}, có ý nghĩa "
-        "thống kê"
-        + "".join(f"; ở {p} kW mức bù là {vn(gp[p])}% nhưng chỉ dựa trên {int(fc[p].days_differ)} ngày khác nhau nên không có ý "
-                  "nghĩa thống kê" for p in nsig if gp[p] == gp[p]) +
-        f" (mục 5.10). Phần bù nhỏ về số tuyệt đối ({vn(lp20 - rf20)} kWh ở 20 kW): khi công suất trạm chặt, LP không biết trước xe "
-        "sắp đến có thể dùng hết công suất cho xe đang đỗ; biết trước có xe đến, LP chừa chỗ. "
-        f"Ở 35–40 kW, {hi_txt}. {pf_txt}")
-d40 = [g(i_, 40, pol, "unmet_energy_kWh") for i_ in ("declared", "predicted") for pol in ("LP-rolling", RF)]
-set_par(["Ở kịch bản declared và predicted với khung giờ cũ", "Ở kịch bản declared và predicted, LP+forecast"],
-        f"Ở kịch bản declared và predicted, LP+forecast {'giảm' if d40[1] < d40[0] and d40[3] < d40[2] else 'thay đổi'} năng lượng "
-        f"thiếu ở 40 kW: {vn(d40[0], 1)} → {vn(d40[1], 1)} và {vn(d40[2], 1)} → {vn(d40[3], 1)} kWh.")
+set_par(["5.9. Đưa dự báo số xe đến vào LP", "5.9. Giá trị của dự báo"], "5.9. Giá trị của dự báo trong LP-rolling")
+set_par(["LP+reserve (mục 5.4) dùng dự báo", "Để đo giá trị của dự báo"],
+        "Để đo giá trị của dự báo, cùng một LP được chạy hai lần: LP-rolling dùng dự báo Random Forest ngoài mẫu để bật khoảng "
+        "đệm chống dồn tải và đặt mục tiêu đỉnh tháng (mục 5.4), còn LP-rolling-nofc không dùng dự báo (khoảng đệm luôn bật, không "
+        "mục tiêu đỉnh). Các phiên bản trước còn thử hai cách khác: chừa công suất dự phòng ở các giờ dự báo đông xe (LP+reserve) "
+        "và thêm “xe ảo” từ dự báo số xe đến vào LP (LP+forecast). Cả hai chỉ có tác dụng nhỏ, không ổn định, và xe ảo còn làm tăng "
+        "đỉnh khi giới hạn công suất lỏng, nên đã được bỏ khỏi mô hình chính.")
+drop(["Có hai phiên bản: dùng dự báo Random Forest ngoài mẫu", "Ở kịch bản declared và predicted, LP+forecast"])
+set_par(["Bảng 15. Năng lượng thiếu", "Bảng 15. LP-rolling có và không"],
+        "Bảng 15. LP-rolling có và không dùng dự báo theo P_max (không dự báo → có dự báo)")
+retable("Bảng 15.", ["P_max (kW)"] + [f"{i_}: thiếu (kWh)" for i_ in C.INFO_SCENARIOS] + [f"{i_}: $/kWh" for i_ in C.INFO_SCENARIOS],
+        [[vn(p)] + [f"{vn(g(i_, p, NF, 'unmet_energy_kWh'), 1)} → {vn(g(i_, p, 'LP-rolling', 'unmet_energy_kWh'), 1)}"
+                    for i_ in C.INFO_SCENARIOS]
+         + [f"{usd(g(i_, p, NF, 'cost_per_kWh_USD'))} → {usd(g(i_, p, 'LP-rolling', 'cost_per_kWh_USD'))}" for i_ in C.INFO_SCENARIOS]
+         for p in PL])
+set_par(["Với dự báo Random Forest, LP+forecast bù được", "Ở 40 kW, so với cùng LP không dùng dự báo"],
+        f"Ở 40 kW, so với cùng LP không dùng dự báo: {fv_txt} (bootstrap khối, mục 5.10). Dự báo giúp LP sạc thiếu ít hơn khi thông "
+        "tin về từng xe không chắc chắn, chủ yếu nhờ mục tiêu đỉnh cho LP một khoảng công suất được coi là đã trả nên sạc sớm hơn; "
+        "cái giá là phí đỉnh, rõ nhất khi biết đúng nhu cầu và khi giới hạn công suất lỏng (mục 5.11–5.12). Mục 5.12 cho thấy điểm nghẽn "
+        "nằm ở ước lượng nhu cầu của từng xe (LP tin xe cần nhiều điện hơn và rời sớm hơn thực tế), không phải ở số xe đến của cả trạm.")
 
 # ------------------------------------------------------------------ 5.10
 set_par("Bảng 17.", f"Bảng 17. Bootstrap khối {C.BOOT_BLOCK_DAYS} ngày cho các kết luận lập lịch (40 ngày, 10.000 lần)")
 label = {"LP-rolling so với FCFS-Uncontrolled": "LP so với không điều khiển: tiết kiệm",
          "predicted so với declared (LP-rolling)": "Dự báo từng xe so với khai báo: giảm thiếu",
          "LLF so với LP-rolling": "LLF so với LP: giảm thiếu",
-         f"{RF} so với LP-rolling": "LP + dự báo xe đến (RF): giảm thiếu",
-         f"{PF} so với {RF}": "Dự báo hoàn hảo so với RF: giảm thiếu",
-         "LP+reserve(g=0.1) so với LP-rolling": "LP+reserve 10% so với LP",
+         "LP-rolling so với LP-rolling-nofc": "LP dùng dự báo so với không dự báo",
          "LP-rolling so với LP-basic": "LP cải tiến so với LP cơ bản"}
 order = list(label)
 sch = bt[bt.comparison.isin(order)].copy(); sch["_o"] = sch.comparison.map(order.index)
@@ -392,40 +364,43 @@ rows17 = []
 for _, r in sch.sort_values("_o", kind="stable").iterrows():
     unit, d = ("%", 2) if r.metric.startswith("%") else (" kWh", 1)
     v = lambda x: vn(x, 2) if 0 < abs(x) < 0.05 else vn(x, d)
-    lab = label[r.comparison] + ((": tiết kiệm" if "chi phí" in r.metric else ": giảm thiếu") if "reserve" in r.comparison or "LP-basic" in r.comparison else "")
+    lab = label[r.comparison] + ((": tiết kiệm" if "chi phí" in r.metric else ": giảm thiếu") if "nofc" in r.comparison or "LP-basic" in r.comparison else "")
     rows17.append([lab, r.config.replace(f"{C.TARIFF}, ", ""), f"{v(r.estimate)}{unit}", f"{v(r.CI95_low)} – {v(r.CI95_high)}{unit}",
                    str(int(r.days_differ)), r.significant_95.capitalize()])
 retable("Bảng 17.", ["Kết luận được kiểm định (“giảm thiếu” = kWh thiếu giảm được)", "Cấu hình", "Ước lượng", "KTC 95%",
                      "Số ngày khác nhau", "Có ý nghĩa?"], rows17)
-set_par(["Các kết luận chính đều có ý nghĩa thống kê", "Kết luận vững nhất ở khoảng kiểm thử chính"],
+set_par("Kết luận vững nhất ở khoảng kiểm thử chính",
         f"Kết luận vững nhất ở khoảng kiểm thử chính là LP tiết kiệm chi phí so với sạc không điều khiển ({vn(sav, 1)}%, KTC "
         f"{vn(bs.CI95_low, 1)} – {vn(bs.CI95_high, 1)}%) và LLF sạc thiếu ít hơn LP khi chỉ có thông tin dự báo. Dự báo nhu cầu "
         f"từng xe giảm kWh thiếu của LP {pred_sig_txt} (ở 40 kW: {vn(red.estimate)}%, KTC {vn(red.CI95_low)} – {vn(red.CI95_high)}%). "
-        f"{lb_txt} Dự báo số xe đến có tác dụng có ý nghĩa {sig_txt(sig)}; ở các mức còn lại kết quả chỉ khác nhau trong vài ngày "
-        f"nên không đủ bằng chứng. {pf_txt} {res_long}")
+        f"{lb_txt} Dùng dự báo số xe đến và tải trong LP (so với không dùng, 40 kW): {fv_txt}.")
 set_par("Giới hạn: bootstrap",
         f"Giới hạn: bootstrap khối giữ được phụ thuộc giữa các ngày liền nhau (xe đỗ qua đêm, chu kỳ tuần), nhưng 40 ngày chỉ "
-        f"tương đương khoảng {int(np.ceil(40 / C.BOOT_BLOCK_DAYS))} khối nên KTC còn rộng; mục 5.11 lặp lại toàn bộ trên nhiều cửa sổ."
-        + (f" Với LP+forecast, chỉ {int(fc_sig.days_differ.min())}–{int(fc_sig.days_differ.max())} ngày có kết quả khác LP-rolling nên "
-           "KTC kém chắc chắn hơn; cột “Số ngày khác nhau” giúp nhận ra các trường hợp này." if len(fc_sig) else ""))
+        f"tương đương khoảng {int(np.ceil(40 / C.BOOT_BLOCK_DAYS))} khối nên KTC còn rộng; mục 5.11 lặp lại toàn bộ trên nhiều cửa sổ.")
 
 # ------------------------------------------------------------------ chương 4: dự báo (không phụ thuộc giá điện)
 fmx = pd.read_csv(R / "forecast_metrics.csv").set_index(["target", "model"])
 bpar = json.loads((R / "forecast_best_params.json").read_text(encoding="utf-8"))
 dmx = pd.read_csv(R / "stats_forecast_dm.csv")
-learned = ["Ridge", "DecisionTree", "RandomForest", "MLP"]
+learned = ["Ridge", "RandomForest", "MLP"]
 fv = lambda y, m, c: float(fmx.loc[(y, m), c])
+set_par(["Baseline (không huấn luyện): Seasonal Naive 24h, Seasonal Naive 168h", "Baseline (không huấn luyện): Seasonal Naive 24h"],
+        "Baseline (không huấn luyện): Seasonal Naive 24h, lặp lại giá trị cùng giờ của hôm trước.")
+set_par(["Học máy: Ridge, Decision Tree, Random Forest", "Học máy: Ridge, Random Forest"],
+        "Học máy: Ridge, Random Forest (300 cây). Siêu tham số chọn bằng GridSearchCV + TimeSeriesSplit(4) trên tập huấn luyện theo "
+        "MAE, sau đó huấn luyện lại trên toàn bộ tập huấn luyện.")
+drop(["Trung bình lịch sử theo (giờ, thứ) kém hơn cả baseline"])
 i = find(els, "N: MAE", kind="t")
-els[i] = fill_rows(els[i], [[m] + sum([[vn(fv(y, m, "MAE"), 3), vn(fv(y, m, "RMSE"), 3), vn(fv(y, m, "improve_vs_SN24_%"), 1) + "%"]
-                                     for y in ("N", "L")], []) for m in [cells(r)[0] for r in rows_of(els[i])[1:]]])
+refill(i, [[m] + sum([[vn(fv(y, m, "MAE"), 3), vn(fv(y, m, "RMSE"), 3), vn(fv(y, m, "improve_vs_SN24_%"), 1) + "%"]
+                      for y in ("N", "L")], []) for m in ["SeasonalNaive_24h"] + learned])
 def ptxt(y, m):
     p_ = bpar[f"{y}/{m}"]
     if m == "MLP":
         return "best_epochs=" + ",".join(str(e) for e in p_["best_epochs"])
     return "; ".join(f"{k.replace('m__', '')}={'None' if v is None else v}" for k, v in p_.items())
 i = find(els, "Siêu tham số tốt nhất cho N", kind="t")
-els[i] = fill_rows(els[i], [[m, ptxt("N", m), ptxt("L", m)] for m in [cells(r)[0] for r in rows_of(els[i])[1:]]])
-short = {"MLP": "MLP", "RandomForest": "RF", "SeasonalNaive_24h": "SN24", "SeasonalNaive_168h": "SN168"}
+refill(i, [[m, ptxt("N", m), ptxt("L", m)] for m in learned])
+short = {"MLP": "MLP", "RandomForest": "RF", "SeasonalNaive_24h": "SN24"}
 full = {"MLP": "MLP", "RandomForest": "Random Forest"}
 rows16 = []
 for _, r in dmx.iterrows():
@@ -433,7 +408,8 @@ for _, r in dmx.iterrows():
     rows16.append([r.target, f"{short[r.model_A]} so với {short[r.model_B]}", vn(r.MAE_A, 3), vn(r.MAE_B, 3), vn(r.DM_HLN_stat, 2),
                    "< 0,001" if r.p_value < 0.001 else vn(r.p_value, 3), f"{vn(b_.estimate, 1)}% ({vn(b_.CI95_low, 1)} – {vn(b_.CI95_high, 1)}%)"])
 i = find(els, "% giảm MAE của A", kind="t")
-els[i] = fill_rows(els[i], rows16)
+refill(i, rows16)
+set_par("Bảng 16.", "Bảng 16. Kiểm định cho dự báo (960 giờ kiểm thử; SN24 = Seasonal Naive 24h; DM âm: A tốt hơn)")
 best = {y: min(learned, key=lambda m: fv(y, m, "MAE")) for y in ("N", "L")}
 pb = dmx[dmx.model_B.str.startswith("SeasonalNaive")].p_value.max()
 ple = "< 0,001" if pb < 0.001 else "≤ " + vn(pb, 3)
@@ -452,10 +428,10 @@ set_par("tốt nhất cho N (MAE",
 imp = [fv(y, m, "improve_vs_SN24_%") for y in ("N", "L") for m in learned]
 gapNL = abs(fv("N", "MLP", "MAE") - fv("N", "RandomForest", "MAE"))
 set_par("Các mô hình học được (Ridge",
-        f"Các mô hình học được (Ridge, cây, Random Forest, MLP) đều tốt hơn baseline Seasonal Naive 24h từ {vn(min(imp))}% đến "
+        f"Các mô hình học được (Ridge, Random Forest, MLP) đều tốt hơn baseline Seasonal Naive 24h từ {vn(min(imp))}% đến "
         f"{vn(max(imp))}%. MLP và Random Forest chênh nhau rất ít (MAE ≈ {vn(gapNL, 2)}). Kiểm định ở mục 5.10 cho thấy {tN}; {tL}.")
 set_par("Mô hình tốt nhất của mỗi đại lượng",
-        f"Mô hình tốt nhất của mỗi đại lượng tốt hơn cả hai baseline Seasonal Naive với p {ple}. "
+        f"Mô hình tốt nhất của mỗi đại lượng tốt hơn baseline Seasonal Naive 24h với p {ple}. "
         + (f"Với N, {full[rN.model_A]} tốt hơn {full[rN.model_B]} {vn(bN_.estimate, 1)}% và khác biệt có ý nghĩa (p = {vn(rN.p_value, 3)}; KTC "
            f"{vn(bN_.CI95_low, 1)} – {vn(bN_.CI95_high, 1)}%), dù rất nhỏ. " if "có ý nghĩa" in tN else
            f"Với N, {full[rN.model_A]} và {full[rN.model_B]} không phân biệt được (p = {vn(rN.p_value, 3)}). ")
@@ -464,7 +440,7 @@ set_par("Mô hình tốt nhất của mỗi đại lượng",
 
 # ------------------------------------------------------------------ 5.12 nhận xét
 s0 = find(els, "Nhận xét", find(els, "5.10. Kiểm định thống kê"))
-set_par(["LP-rolling gần như tối ưu khi có thông tin đúng", "LP-rolling gần tối ưu nhưng", "LP-rolling gần tối ưu về năng lượng"],
+set_par(["LP-rolling gần như tối ưu khi có thông tin đúng", "LP-rolling gần tối ưu về năng lượng"],
         (f"**LP-rolling gần như tối ưu khi có thông tin đúng.** Ở P_max {rng(eq)} kW, LP-rolling trùng nghiệm tối ưu biết trước; ở "
          f"P_max thấp hơn, chênh lệch năng lượng thiếu tối đa {vn(maxgap, 1)} kWh. Việc không biết trước xe sẽ đến gần như không "
          "gây thiệt hại vì xe đỗ lâu hơn nhiều so với thời gian cần sạc.") if eq else
@@ -475,46 +451,31 @@ set_par(["LP-rolling gần như tối ưu khi có thông tin đúng", "LP-rollin
          + (f" Về chi phí, tối ưu biết trước tiết kiệm {vn(sav_off, 1)}% so với {vn(sav, 1)}% của LP-rolling vì nó giữ đỉnh tháng ở "
             f"{vn(peakO, 1)} kW; LP cuốn chiếu chỉ nhìn 24 giờ nên không biết các ngày sau trong tháng còn cần bao nhiêu công suất "
             "và vẫn để đỉnh chạm P_max." if off_txt else "")), s0)
-set_par(["Khung giờ mới làm giảm tiềm năng tiết kiệm", "Phí công suất đỉnh là phần tiết kiệm lớn nhất"],
+set_par("Phí công suất đỉnh là phần tiết kiệm lớn nhất",
         f"**Phí công suất đỉnh là phần tiết kiệm lớn nhất.** Giới hạn trạm ở 40 kW cắt {vn(ccut)}% phí công suất đỉnh, vốn chiếm "
         f"{vn(dshare)}% hóa đơn khi sạc không điều khiển; mọi chiến lược có giới hạn đều đạt được phần này. Đưa phí đỉnh vào hàm "
         f"mục tiêu giúp LP-rolling cắt {vn(dcut)}%, {e_txt}; mùa đông chênh lệch giá theo giờ thấp nên dời tải gần như không đem "
         "lại gì, còn mùa hè xem mục 5.11.", s0)
-set_par("Dự báo số xe đến chỉ có giá trị trong một số điều kiện",
-        f"**Dự báo số xe đến chỉ có giá trị trong một số điều kiện.** {res_short} (dự phòng bật/tắt theo ngưỡng 3 xe/giờ). "
-        f"LP+forecast bù được một phần khoảng cách tới tối ưu biết trước khi P_max chặt ({sig_txt(sig)}), nhưng "
-        + ("không cần khi P_max ≥ 35 kW vì LP đã tối ưu." if opt_hi else "không bù được phần LP còn thiếu ở 35–40 kW."), s0)
+set_par(["Dự báo số xe đến chỉ có giá trị trong một số điều kiện", "Dự báo số xe đến và tải trạm có giá trị nhỏ"],
+        f"**Dự báo số xe đến và tải trạm có giá trị nhỏ với LP.** So với cùng LP không dùng dự báo, ở 40 kW {fv_txt}. Phần lợi "
+        "chủ yếu là ít kWh thiếu hơn khi thông tin về từng xe sai, đổi bằng phí đỉnh; chừa công suất dự phòng và “xe ảo” (đã thử ở "
+        "các bản trước) cũng không hơn. Điểm nghẽn là ước lượng nhu cầu của từng xe (mục 5.8, 5.12).", s0)
 set_par("P_max dưới 30 kW là không đủ",
         f"**P_max dưới 30 kW là không đủ** cho lượng xe của giai đoạn kiểm thử: ở 20–25 kW, mọi chiến lược có giới hạn đều thiếu từ "
         f"{vn(min(low))} đến {vn(max(low))} kWh. Chỉ số % tiết kiệm của FCFS-Capped ở P_max thấp trông cao chỉ vì nó cấp ít năng "
         "lượng hơn — cần đọc kèm % năng lượng đáp ứng và chi phí trung bình mỗi kWh.", s0)
 
 # ------------------------------------------------------------------ chương 6–8, phụ lục
-i = find(els, "Mở rộng dữ liệu 12 tháng", kind="t")
-if "Biểu giá khớp dữ liệu" not in ptext(els[i]):
-    rs = rows_of(els[i]); last = rs[-1]
-    n0 = int(ptext(re.findall(r'<w:tc>.*?</w:tc>', last, re.S)[0]))
-    els[i] = els[i].replace(last, last + shade(set_row(last, [str(n0 + 1), "Biểu giá khớp dữ liệu",
-        "Thay biểu giá Việt Nam bằng SCE TOU-EV-4 (biểu giá nhóm ACN dùng với dữ liệu Caltech), đơn vị USD; cộng phí công suất "
-        "đỉnh vào chi phí; bỏ phần so sánh khung giờ Việt Nam; đổi hệ số phạt LP sang USD; chạy lại toàn bộ",
-        "config.py, scheduling.py, stats_tests.py, backtest.py, make_demo_page.py"]), (len(rs) - 1) % 2 == 1))
-i = find(els, "Mở rộng dữ liệu 12 tháng", kind="t")
-note = " (đã thay bằng biểu giá SCE TOU-EV-4, xem dòng “Biểu giá khớp dữ liệu”)"
-for r in rows_of(els[i])[1:]:
-    c = cells(r)
-    if ("QĐ" in c[2] or "hạ áp" in c[2]) and note not in c[2]:
-        els[i] = els[i].replace(r, set_row(r, [c[0], c[1], c[2] + note, c[3]]), 1)
-set_par(["Áp dụng biểu giá Việt Nam", "Biểu giá SCE TOU-EV-4 là biểu giá"],
+set_par("Biểu giá SCE TOU-EV-4 là biểu giá",
         "Biểu giá SCE TOU-EV-4 là biểu giá nhóm ACN dùng với dữ liệu; Caltech thực tế mua điện của Pasadena Water and Power nhưng "
         "chưa tìm được biểu giá 2018–2019 của hãng này. Phí công suất đỉnh phân bổ theo ngày (tháng không trọn chỉ tính phần có "
         "mặt); trong LP, phí này được xấp xỉ bằng đơn giá chia cho số ngày còn lại của tháng nên LP không biết trước đỉnh của cả "
         "tháng; giá chưa gồm thuế và các khoản phí khác; khoảng kiểm thử chính thuộc mùa đông, mùa hè chỉ có ở kiểm thử nhiều giai "
         "đoạn (mục 5.11).")
-drop(["python run_03_schedule.py --tariff TT16_cu", "python run_03_schedule.py --tariff QD2892_trung_ap"])
 i = find(els, "DATA_START / DATA_END", kind="t")
+drop_rows(i, {"RESERVE_GAMMAS, RESERVE_QUANTILE", "BIG_M_FORECAST"})
 newv = {"BIG_M, EPS_EARLY": ["10 $/kWh; 0,00001 $/kWh mỗi bước", None],
         "TARIFF": [C.TARIFF, f"{TF['name']}: giá theo giờ và mùa, phí công suất đỉnh ${vn(TF['demand_charge'], 2)}/kW/tháng"],
-        "BIG_M_FORECAST": ["1 $/kWh", None],
         "DATA_START / DATA_END": [f"{pd.Timestamp(C.DATA_START):%d/%m/%Y} / {pd.Timestamp(C.DATA_END):%d/%m/%Y}", None],
         "SESSION_VAL_START": [f"{pd.Timestamp(C.SESSION_VAL_START):%d/%m/%Y}", None],
         "SESSION_Q_KWH / SESSION_Q_DUR": [None, f"lưới phân vị thử; đã chọn {qk} / {qd}"]}

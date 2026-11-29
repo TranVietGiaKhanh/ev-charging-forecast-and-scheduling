@@ -22,20 +22,15 @@ from src import scheduling as S
 from src import timeaxis as T
 
 
-def run_policies(P, p_max, skip_lp, nhat, thr, arrivals, fc=None):
+def run_policies(P, p_max, skip_lp, fc=None):
     res = [S.run_priority_policy(P, "fcfs", np.inf, "FCFS-Uncontrolled"),
            S.run_priority_policy(P, "fcfs", p_max, "FCFS-Capped"),
            S.run_priority_policy(P, "edf", p_max, "EDF"),
            S.run_priority_policy(P, "llf", p_max, "LLF")]
     if not skip_lp:
-        res.append(S.run_lp_policy(P, p_max, None, "LP-rolling", verbose=False, fc=fc))   # fc: dự báo N, L ngoài mẫu
-        res.append(S.run_lp_policy(P, p_max, None, "LP-basic", verbose=False, demand=False, safety=False))
-        if nhat is not None:
-            for g in C.RESERVE_GAMMAS:
-                R = S.build_reserve(P, nhat, thr, g, p_max)
-                res.append(S.run_lp_policy(P, p_max, R, f"LP+reserve(g={g})", verbose=False, fc=fc))
-        for lab, arr in arrivals.items():                    # LP có "xe ảo" từ dự báo số xe đến
-            res.append(S.run_lp_policy(P, p_max, None, f"LP+forecast({lab})", verbose=False, arrivals=arr, fc=fc))
+        res.append(S.run_lp_policy(P, p_max, "LP-rolling", verbose=False, fc=fc))   # fc: dự báo N, L ngoài mẫu
+        res.append(S.run_lp_policy(P, p_max, "LP-rolling-nofc", verbose=False))     # cùng LP, không dự báo
+        res.append(S.run_lp_policy(P, p_max, "LP-basic", verbose=False, demand=False, safety=False))
         if P.info == "oracle":                               # tối ưu biết trước chỉ có nghĩa với thông tin đầy đủ
             res.append(S.run_offline_optimum(P, p_max))
     return res
@@ -46,7 +41,6 @@ def main(p_list, skip_lp, tariff, workers=6):
     sfx = "" if tariff == C.TARIFF else f"_{tariff}"          # biểu giá khác mặc định -> không ghi đè kết quả chính
     sessions = pd.read_csv(C.DATA_PROC / "sessions.csv",
                            parse_dates=["connect", "disconnect", "done_charging", "requested_departure"])
-    hourly = pd.read_csv(C.DATA_PROC / "hourly.csv", index_col=0, parse_dates=True)
 
     # giá trị mặc định cho phiên không khai báo: chỉ học từ dữ liệu TRƯỚC khoảng mô phỏng
     sim0, sim1 = T.utc(C.SIM_START), T.utc(C.SIM_END)          # mốc trong config là giờ địa phương -> giờ thực
@@ -64,23 +58,14 @@ def main(p_list, skip_lp, tariff, workers=6):
     print(f"  phiên có khai báo: {int(sim['has_declaration'].sum())} | mặc định cho phiên không khai báo: "
           f"{defaults[0]:.2f} kWh, đỗ {defaults[1]:.2f} giờ")
 
-    nhat, thr = None, None
-    nhat_file = C.RESULTS / "N_hat_hourly.csv"
-    if not skip_lp and nhat_file.exists():
-        nh = pd.read_csv(nhat_file, index_col=0, parse_dates=True)
-        nhat = nh.loc[nh["split"] == "test", "N_hat"]           # chỉ dự báo ngoài mẫu
-        thr = float(hourly.loc[T.utc(C.TRAIN_START):T.utc(C.TRAIN_END), "N"].quantile(C.RESERVE_QUANTILE))
-        print(f"  ngưỡng 'nhiều xe đến' = {thr:.2f} xe/giờ (phân vị {int(C.RESERVE_QUANTILE * 100)}% của tập train)")
-    elif not skip_lp:
-        print("  (không thấy results/N_hat_hourly.csv -> bỏ qua LP+reserve; hãy chạy run_02 trước)")
-    arrivals, fcN = {}, None
+    fcN = None
     fc_file = C.RESULTS / "forecast_predictions_test.csv"
     if not skip_lp and fc_file.exists():
         fc = pd.read_csv(fc_file, index_col=0, parse_dates=True)
-        arrivals = {C.RESERVE_MODEL: fc[f"N_{C.RESERVE_MODEL}"].clip(lower=0),   # dự báo ngoài mẫu
-                    "perfect": fc["N_actual"]}                                  # dự báo hoàn hảo: cận trên giá trị dự báo
-        # dự báo số xe đến và tải cho LP-rolling (bật khoảng đệm, mục tiêu đỉnh tháng)
-        fcN = pd.DataFrame({"N": fc[f"N_{C.RESERVE_MODEL}"], "L": fc[f"L_{C.RESERVE_MODEL}"]})
+        # dự báo ngoài mẫu số xe đến và tải cho LP-rolling (bật khoảng đệm, mục tiêu đỉnh tháng)
+        fcN = pd.DataFrame({"N": fc[f"N_{C.FORECAST_MODEL}"], "L": fc[f"L_{C.FORECAST_MODEL}"]})
+    elif not skip_lp:
+        print("  (không thấy results/forecast_predictions_test.csv -> LP-rolling chạy không dự báo; hãy chạy run_02 trước)")
 
     probs = {info: S.Problem(sim, info, defaults, tariff) for info in infos}
     P = probs[infos[0]]
@@ -89,16 +74,13 @@ def main(p_list, skip_lp, tariff, workers=6):
     jobs = [(info, p_max) for info in infos for p_max in p_list]
     print(f"  chạy song song {len(jobs)} cấu hình ...", flush=True)
     with ProcessPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(run_policies, probs[info], p_max, skip_lp, nhat, thr, arrivals, fcN) for info, p_max in jobs]
+        futs = [ex.submit(run_policies, probs[info], p_max, skip_lp, fcN) for info, p_max in jobs]
         results = [f.result() for f in futs]
 
     rows, keep, loads, delivered = [], {}, {}, {}
     for (info, p_max), res in zip(jobs, results):
         P = probs[info]
         print(f"\n[{info}] P_max = {p_max:g} kW")
-        if nhat is not None:
-            R = S.build_reserve(P, nhat, thr, C.RESERVE_GAMMAS[0], p_max)
-            print(f"  số bước có chừa dự phòng: {int((R > 0).sum())}/{P.n_steps}")
         tab = pd.DataFrame([S.summarize(P, r, p_max) for r in res])
         base = tab.loc[tab.policy == "FCFS-Uncontrolled", "total_cost_USD"].iloc[0]
         tab["cost_saving_vs_uncontrolled_%"] = (100 * (base - tab["total_cost_USD"]) / base).round(2)

@@ -80,10 +80,10 @@ def forecast_tests():
     for y in ("N", "L"):
         err = {m: fc[f"{y}_{m}"] - fc[f"{y}_actual"] for m in models}
         mae = {m: float(err[m].abs().mean()) for m in models}
-        learned = [m for m in models if not m.startswith(("SeasonalNaive", "HistAvg"))]
+        learned = [m for m in models if not m.startswith("SeasonalNaive")]
         best = min(learned, key=mae.get)
         second = min([m for m in learned if m != best], key=mae.get)
-        for a, b in [(best, base), (best, "SeasonalNaive_168h"), (best, second)]:
+        for a, b in [(best, base), (best, second)]:
             dbar, st, p = dm_test(err[a], err[b])
             dm_rows.append({"target": y, "model_A": a, "model_B": b, "MAE_A": round(mae[a], 3), "MAE_B": round(mae[b], 3),
                             "mean_abs_err_diff": round(dbar, 4), "DM_HLN_stat": round(st, 3), "p_value": round(p, 4)})
@@ -102,7 +102,6 @@ def _row(group, comparison, config, metric, est, lo, hi, p_le0, n_diff):
 
 def schedule_tests():
     rows = []
-    RF = f"LP+forecast({C.RESERVE_MODEL})"
     for sfx, tname in (("", C.TARIFF),):
         if not (C.RESULTS / f"schedule_session_level_all{sfx}.csv").exists():
             continue
@@ -112,13 +111,13 @@ def schedule_tests():
         X = np.column_stack([cost(k("oracle", 40, "LP-rolling")), cost(k("oracle", 40, "FCFS-Uncontrolled"))])
         rows.append(_row("Lập lịch", "LP-rolling so với FCFS-Uncontrolled", f"{tname}, oracle, 40 kW", "% tiết kiệm chi phí",
                          *boot_days(X, pct_better)))
-        # 2) LP+forecast so với LP: kWh thiếu (oracle, 20–30 kW) và dự báo RF so với hoàn hảo
-        for p in (20, 25, 30):
-            X = np.column_stack([unmet(k("oracle", p, RF)), unmet(k("oracle", p, "LP-rolling"))])
-            rows.append(_row("Giá trị dự báo xe đến", f"{RF} so với LP-rolling", f"{tname}, oracle, {p} kW",
-                             "kWh thiếu giảm được", *boot_days(X, diff)))
-            X = np.column_stack([unmet(k("oracle", p, "LP+forecast(perfect)")), unmet(k("oracle", p, RF))])
-            rows.append(_row("Giá trị dự báo xe đến", f"LP+forecast(perfect) so với {RF}", f"{tname}, oracle, {p} kW",
+        # 2) giá trị của dự báo N, L trong LP: LP-rolling so với cùng LP không dùng dự báo (40 kW, mọi kịch bản)
+        for info in C.INFO_SCENARIOS:
+            X = np.column_stack([cost(k(info, 40, "LP-rolling")), cost(k(info, 40, "LP-rolling-nofc"))])
+            rows.append(_row("Giá trị dự báo xe đến", "LP-rolling so với LP-rolling-nofc", f"{tname}, {info}, 40 kW",
+                             "% tiết kiệm chi phí", *boot_days(X, pct_better)))
+            X = np.column_stack([unmet(k(info, 40, "LP-rolling")), unmet(k(info, 40, "LP-rolling-nofc"))])
+            rows.append(_row("Giá trị dự báo xe đến", "LP-rolling so với LP-rolling-nofc", f"{tname}, {info}, 40 kW",
                              "kWh thiếu giảm được", *boot_days(X, diff)))
         if sfx:
             continue
@@ -139,15 +138,6 @@ def schedule_tests():
         X = np.column_stack([unmet(k("predicted", 40, "LLF")), unmet(k("predicted", 40, "LP-rolling"))])
         rows.append(_row("Lập lịch", "LLF so với LP-rolling", f"{tname}, predicted, 40 kW", "kWh thiếu giảm được",
                          *boot_days(X, diff)))
-        # 5) LP+reserve so với LP (declared, 40 kW): chi phí và kWh thiếu
-        for g in C.RESERVE_GAMMAS:
-            pol = f"LP+reserve(g={g})"
-            X = np.column_stack([cost(k("declared", 40, pol)), cost(k("declared", 40, "LP-rolling"))])
-            rows.append(_row("Lập lịch", f"{pol} so với LP-rolling", f"{tname}, declared, 40 kW", "% tiết kiệm chi phí",
-                             *boot_days(X, pct_better)))
-            X = np.column_stack([unmet(k("declared", 40, pol)), unmet(k("declared", 40, "LP-rolling"))])
-            rows.append(_row("Lập lịch", f"{pol} so với LP-rolling", f"{tname}, declared, 40 kW", "kWh thiếu giảm được",
-                             *boot_days(X, diff)))
         print(f"  lập lịch: {nd} ngày, {B_BOOT} lần bootstrap")
     return rows
 
@@ -175,7 +165,7 @@ def backtest_tests():
     for y in ("N", "L"):
         err = {m: fp[f"{y}_{m}"] - fp[f"{y}_actual"] for m in models}
         mae = {m: float(err[m].abs().mean()) for m in models}
-        best = min([m for m in models if not m.startswith(("SeasonalNaive", "HistAvg"))], key=mae.get)
+        best = min([m for m in models if not m.startswith("SeasonalNaive")], key=mae.get)
         for a_, b_ in [(best, "SeasonalNaive_24h"), ("MLP", "RandomForest")]:
             dbar, st, pv = dm_test(err[a_], err[b_])
             g = pd.DataFrame({"a": err[a_].abs(), "b": err[b_].abs(), "w": fp["window"], "d": day}).groupby("d")
@@ -197,8 +187,8 @@ def backtest_tests():
         ("Lập lịch", "LP-rolling so với LP-basic", C.TARIFF, 40, ("predicted", "LP-rolling"), ("predicted", "LP-basic"), "unmet", "kWh thiếu giảm được", diff),
     ]
     for tf in (C.TARIFF,):
-        claims += [("Giá trị dự báo xe đến", f"LP+forecast({C.RESERVE_MODEL}) so với LP-rolling", tf, 25, ("oracle", f"LP+forecast({C.RESERVE_MODEL})"), ("oracle", "LP-rolling"), "unmet", "kWh thiếu giảm được", diff),
-                   ("Giá trị dự báo xe đến", f"LP+forecast(perfect) so với LP+forecast({C.RESERVE_MODEL})", tf, 25, ("oracle", "LP+forecast(perfect)"), ("oracle", f"LP+forecast({C.RESERVE_MODEL})"), "unmet", "kWh thiếu giảm được", diff)]
+        claims += [("Giá trị dự báo xe đến", "LP-rolling so với LP-rolling-nofc", tf, 40, ("predicted", "LP-rolling"), ("predicted", "LP-rolling-nofc"), "unmet", "kWh thiếu giảm được", diff),
+                   ("Giá trị dự báo xe đến", "LP-rolling so với LP-rolling-nofc", tf, 40, ("predicted", "LP-rolling"), ("predicted", "LP-rolling-nofc"), "cost", "% tiết kiệm chi phí", pct_better)]
     for group, comp, tf, p, A, Bspec, col, metric, f in claims:
         a_, w = series(tf, A[0], p, A[1], col)
         b_, _ = series(tf, Bspec[0], p, Bspec[1], col)

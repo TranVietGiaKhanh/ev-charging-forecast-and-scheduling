@@ -21,7 +21,6 @@ from . import scheduling as S
 from . import session_model as SM
 from . import timeaxis as T
 
-RF = f"LP+forecast({C.RESERVE_MODEL})"
 
 
 def windows():
@@ -76,15 +75,14 @@ def _daily(P, loads, delivered):
 
 
 def _sched_job(args):
-    wid, w0, sim, defaults, tariff, info, p_max, arrivals, fc = args
+    wid, w0, sim, defaults, tariff, info, p_max, fc = args
     P = S.Problem(sim, info, defaults, tariff, t0=w0)
     res = [S.run_priority_policy(P, "fcfs", np.inf, "FCFS-Uncontrolled"), S.run_priority_policy(P, "llf", p_max, "LLF"),
-           S.run_lp_policy(P, p_max, None, "LP-rolling", verbose=False, fc=fc),
-           S.run_lp_policy(P, p_max, None, "LP-basic", verbose=False, demand=False, safety=False)]
+           S.run_lp_policy(P, p_max, "LP-rolling", verbose=False, fc=fc),
+           S.run_lp_policy(P, p_max, "LP-rolling-nofc", verbose=False),       # cùng LP, không dùng dự báo: đo giá trị dự báo
+           S.run_lp_policy(P, p_max, "LP-basic", verbose=False, demand=False, safety=False)]
     if info == "oracle":
-        res += [S.run_offline_optimum(P, p_max)] + [S.run_lp_policy(P, p_max, None, f"LP+forecast({k})", verbose=False, arrivals=a,
-                                                                    fc=fc)
-                                                    for k, a in arrivals.items()]
+        res.append(S.run_offline_optimum(P, p_max))
     key = {"window": wid, "tariff": tariff, "info": info, "p_max_kW": p_max}
     summ = [{**key, **S.summarize(P, r, p_max)} for r in res]
     daily = [_daily(P, r.load, r.delivered).assign(**key, policy=r.name) for r in res]
@@ -94,14 +92,13 @@ def _sched_job(args):
 def run(workers=6):
     C.RESULTS.mkdir(exist_ok=True)
     feats = pd.read_csv(C.DATA_PROC / "features.csv", index_col=0, parse_dates=True)
-    hourly = pd.read_csv(C.DATA_PROC / "hourly.csv", index_col=0, parse_dates=True)
     s = pd.read_csv(C.DATA_PROC / "sessions.csv", parse_dates=["connect", "disconnect", "done_charging", "requested_departure"])
     s = s.sort_values("connect").reset_index(drop=True)
     f = SM.session_features(s)
     W = windows()
     print(f"{len(W)} cửa sổ: " + ", ".join(f"{a}→{b}" for a, b in C.BACKTEST_WINDOWS))
 
-    print("\n1) Dự báo N, L cho từng cửa sổ (huấn luyện lại 7 mô hình mỗi cửa sổ)")
+    print("\n1) Dự báo N, L cho từng cửa sổ (huấn luyện lại các mô hình mỗi cửa sổ)")
     fm, fp = forecast_windows(feats)
     fm.to_csv(C.RESULTS / "backtest_forecast_metrics.csv", index=False)
     fp.to_csv(C.RESULTS / "backtest_forecast_predictions.csv")
@@ -121,13 +118,11 @@ def run(workers=6):
         defaults = (float(past["kwh_delivered"].median()), float(past["duration_h"].median()))
         sim = sim.fillna({"kwh_pred": defaults[0], "dur_pred": defaults[1]})
         win = fp[fp.window == wid]
-        arrivals = {C.RESERVE_MODEL: win[f"N_{C.RESERVE_MODEL}"],
-                    "perfect": hourly.loc[(hourly.index >= w0) & (hourly.index < w1), "N"]}
-        fc = pd.DataFrame({"N": win[f"N_{C.RESERVE_MODEL}"], "L": win[f"L_{C.RESERVE_MODEL}"]})   # cho LP-rolling
+        fc = pd.DataFrame({"N": win[f"N_{C.FORECAST_MODEL}"], "L": win[f"L_{C.FORECAST_MODEL}"]})   # cho LP-rolling
         for tariff, infos in ((C.TARIFF, C.INFO_SCENARIOS),):
             for info in infos:
                 for p_max in C.BACKTEST_PMAX:
-                    jobs.append((wid, w0, sim, defaults, tariff, info, p_max, arrivals, fc))
+                    jobs.append((wid, w0, sim, defaults, tariff, info, p_max, fc))
     with ProcessPoolExecutor(max_workers=workers) as ex:
         out = list(ex.map(_sched_job, jobs))
     summary = pd.DataFrame([r for summ, _ in out for r in summ])

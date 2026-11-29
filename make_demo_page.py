@@ -254,19 +254,15 @@ const addMin = (iso, m) => new Date(new Date(iso + ":00").getTime() + m * 60000)
 const pad = (n) => String(n).padStart(2, "0");
 
 // ---- màu cố định theo chiến lược (màu đi theo đối tượng, không đổi khi lọc)
-// LP+reserve(g=0.2) có trong CSV nhưng không hiện: kết quả gần như trùng g=0.1
-const POLS = ["FCFS-Uncontrolled", "FCFS-Capped", "EDF", "LLF", "LP-rolling", "LP-basic", "LP+reserve(g=0.1)", "LP+forecast(RandomForest)",
-              "LP+forecast(perfect)", "Offline-optimal"];
-const PCOL = { "LP-rolling": "--s1", "LLF": "--s2", "EDF": "--s3", "FCFS-Capped": "--s4", "LP+reserve(g=0.1)": "--s5",
-               "Offline-optimal": "--s6", "LP+forecast(RandomForest)": "--s7", "LP+forecast(perfect)": "--s7", "FCFS-Uncontrolled": "--ref",
-               "LP-basic": "--s1" };
-const PDASH = { "FCFS-Uncontrolled": [5, 4], "Offline-optimal": [2, 3], "LP+forecast(perfect)": [2, 3], "LP-basic": [7, 3] };
+const POLS = ["FCFS-Uncontrolled", "FCFS-Capped", "EDF", "LLF", "LP-rolling", "LP-rolling-nofc", "LP-basic", "Offline-optimal"];
+const PCOL = { "LP-rolling": "--s1", "LLF": "--s2", "EDF": "--s3", "FCFS-Capped": "--s4", "LP-rolling-nofc": "--s7",
+               "Offline-optimal": "--s6", "FCFS-Uncontrolled": "--ref", "LP-basic": "--s1" };
+const PDASH = { "FCFS-Uncontrolled": [5, 4], "Offline-optimal": [2, 3], "LP-basic": [7, 3] };
 const PNAME = { "FCFS-Uncontrolled": "Không điều khiển", "FCFS-Capped": "FCFS có giới hạn", "EDF": "EDF", "LLF": "LLF",
-                "LP-rolling": "LP cuốn chiếu", "LP-basic": "LP cơ bản (không phí đỉnh, không đệm)", "LP+reserve(g=0.1)": "LP + dự phòng 10%", "LP+reserve(g=0.2)": "LP + dự phòng 20%",
-                "LP+forecast(RandomForest)": "LP + dự báo xe đến (RF)", "LP+forecast(perfect)": "LP + dự báo xe đến hoàn hảo",
+                "LP-rolling": "LP cuốn chiếu", "LP-basic": "LP cơ bản (không phí đỉnh, không đệm)",
+                "LP-rolling-nofc": "LP cuốn chiếu không dự báo",
                 "Offline-optimal": "Tối ưu biết trước" };
-const MCOL = { MLP: "--s1", RandomForest: "--s2", Ridge: "--s3", DecisionTree: "--s4", SeasonalNaive_24h: "--s5",
-               SeasonalNaive_168h: "--s7", HistAvg_hour_dow: "--s8" };
+const MCOL = { MLP: "--s1", RandomForest: "--s2", Ridge: "--s3", SeasonalNaive_24h: "--s5" };
 const INFO = { oracle: "Biết đúng (oracle)", declared: "Theo khai báo (declared)", predicted: "Dự báo bằng ML (predicted)" };
 
 const st = { target: "N", week: 0, models: new Set(["SeasonalNaive_24h", "RandomForest", "MLP"]),
@@ -344,8 +340,8 @@ function drawForecast() {
   $("t-metrics").innerHTML = `<tr><th>Mô hình</th><th>MAE</th><th>RMSE</th><th>So với Seasonal Naive 24h</th></tr>` +
     rows.map((r) => `<tr class="${r.model === best ? "hl" : ""}"><td>${r.model}</td><td>${nf(r.MAE, 3)}</td><td>${nf(r.RMSE, 3)}</td>
       <td>${r["improve_vs_SN24_%"] > 0 ? "tốt hơn " : r["improve_vs_SN24_%"] < 0 ? "kém hơn " : ""}${nf(Math.abs(r["improve_vs_SN24_%"]), 1)}%</td></tr>`).join("");
-  const ha = rows.find((r) => r.model === "HistAvg_hour_dow");
-  $("f-insight").innerHTML = `<b>${best}</b> tốt nhất cho ${st.target}. Trung bình lịch sử <b>kém hơn cả mốc so sánh ${nf(Math.abs(ha["improve_vs_SN24_%"]), 1)}%</b>: nó lấy trung bình cả giai đoạn đông xe trước 11/2018 nên dự báo quá cao, còn các mô hình dùng giá trị ngày/tuần trước tự theo kịp mức hiện tại.`;
+  const b0 = rows[0];
+  $("f-insight").innerHTML = `<b>${best}</b> tốt nhất cho ${st.target}, sai số thấp hơn mốc so sánh Seasonal Naive 24h (lặp lại giờ đó của hôm trước) <b>${nf(b0["improve_vs_SN24_%"], 1)}%</b>.`;
 }
 
 // ================================================================ 3. lập lịch
@@ -407,9 +403,9 @@ function drawSched() {
       <td>${usd(r.cost_per_kWh_USD)}</td><td>${nf(r.pct_energy_served, 2)}%</td><td>${nf(Math.max(0, r.unmet_energy_kWh), 1)}</td><td>${nf(r.peak_load_kW, 1)}</td>
       <td>${nf(r.peak_window_energy_kWh, 0)}</td><td>${nf(r["cost_saving_vs_uncontrolled_%"], 2)}%</td></tr>`).join("");
   const off = row("main", st.info, st.pmax, "Offline-optimal");
-  const fc = row("main", st.info, st.pmax, "LP+forecast(RandomForest)");
+  const fc = row("main", st.info, st.pmax, "LP-rolling-nofc");
   const unm = (r) => nf(Math.max(0, r.unmet_energy_kWh), 1);
-  const fcTxt = fc ? ` Thêm "xe ảo" từ dự báo số xe đến (RF) vào LP: thiếu ${unm(lp)} → ${unm(fc)} kWh.` : "";
+  const fcTxt = fc ? ` Bỏ phần dùng dự báo khỏi LP: thiếu ${unm(lp)} → ${unm(fc)} kWh.` : "";
   const dl = row("main", "declared", st.pmax, "LP-rolling"), SM = D.session_metrics;
   if (st.info === "oracle") {
     $("s-insight").innerHTML = `Khi biết đúng kWh cần và giờ rời, <b>LP cuốn chiếu đạt ${usd(lp.cost_per_kWh_USD)}/kWh, so với ${usd(off.cost_per_kWh_USD)}/kWh của nghiệm tối ưu biết trước</b>, dù không biết trước xe nào sẽ đến. Xe đỗ trung bình 5–6 giờ nhưng chỉ cần 1–2 giờ để sạc đủ, nên còn nhiều thời gian để dời việc sạc khỏi giờ cao điểm.` +

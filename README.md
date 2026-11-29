@@ -12,9 +12,9 @@ ev_charging_project/
 │   ├── __init__.py
 │   ├── config.py        <- MỌI tham số (ngày chia train/test, P_max, giá điện, ...)
 │   ├── preprocess.py    <- làm sạch, tổng hợp theo giờ, tạo đặc trưng
-│   ├── forecasting.py   <- baseline, Ridge, Decision Tree, Random Forest, MLP
+│   ├── forecasting.py   <- Seasonal Naive 24h, Ridge, Random Forest, MLP
 │   ├── session_model.py <- dự báo kWh cần và thời gian đỗ của từng xe (kịch bản "predicted")
-│   ├── scheduling.py    <- bộ mô phỏng 15 phút, FCFS/EDF/LLF, LP cuốn chiếu, LP+forecast
+│   ├── scheduling.py    <- bộ mô phỏng 15 phút, FCFS/EDF/LLF, LP cuốn chiếu (có/không dùng dự báo), tối ưu biết trước
 │   ├── timeaxis.py      <- giờ thực (UTC) và giờ hiển thị (địa phương)
 │   ├── stats_tests.py   <- kiểm định Diebold–Mariano, bootstrap khối theo ngày
 │   └── backtest.py      <- kiểm thử nhiều giai đoạn (rolling-origin)
@@ -26,8 +26,8 @@ ev_charging_project/
 ├── run_03_schedule.py
 ├── run_04_stats.py
 ├── run_05_backtest.py
+├── run_06_pmax_sweep.py
 ├── tools/report/        <- cập nhật số liệu trong báo cáo docs/Bao_cao_Version1.docx
-├── make_demo_data.py    <- (tùy chọn) sinh dữ liệu giả
 └── requirements.txt
 ```
 
@@ -43,18 +43,11 @@ python run_02b_session_model.py  # -> results/session_predictions.csv, session_m
 python run_03_schedule.py        # -> results/schedule_*.csv, figures/schedule_*.png (~3 phút, chạy song song 6 tiến trình)
 python run_05_backtest.py        # -> results/backtest_*.csv (kiểm thử nhiều giai đoạn, 18 cửa sổ, ~70 phút)
 python run_04_stats.py           # -> results/stats_*.csv (kiểm định thống kê, gồm cả gộp nhiều giai đoạn nếu đã chạy run_05)
+python run_06_pmax_sweep.py      # -> results/pmax_sweep.csv, figures/pmax_*.png (quét P_max 30–120 kW, ~20 phút)
 python make_demo_page.py         # -> docs/demo.html
 python tools/report/update_report.py   # -> cập nhật số liệu, bảng, hình trong docs/Bao_cao_Version1.docx
 ```
 
-Chạy thử khi chưa có dữ liệu thật (kết quả KHÔNG dùng để báo cáo):
-
-```bash
-python make_demo_data.py
-python run_01_preprocess.py --raw-dir data/demo
-python run_02_forecast.py
-python run_03_schedule.py
-```
 
 Tùy chọn của bước 3: `--pmax 30 40` (các mức giới hạn trạm), `--skip-lp` (bỏ LP cho nhanh), `--workers 6` (số tiến trình song song; giảm nếu máy ít RAM).
 
@@ -84,7 +77,7 @@ còn 7632 giờ train (08/05/2018–21/03/2019) + 960 giờ test (22/03–30/04/
 
 **Chia dữ liệu.** Theo thời gian, không xáo trộn. Tập test chỉ dùng một lần để báo cáo.
 
-**Chọn siêu tham số (Ridge, Decision Tree, Random Forest).** `GridSearchCV` + `TimeSeriesSplit(4)` trên tập train:
+**Chọn siêu tham số (Ridge, Random Forest).** `GridSearchCV` + `TimeSeriesSplit(4)` trên tập train:
 mỗi fold huấn luyện trên đoạn quá khứ và kiểm tra trên đoạn ngay sau nó; chọn bộ tham số có MAE trung bình nhỏ nhất,
 sau đó huấn luyện lại trên toàn bộ tập train.
 
@@ -92,11 +85,11 @@ sau đó huấn luyện lại trên toàn bộ tập train.
 huấn luyện từng epoch bằng Adam, dừng sớm nếu val-loss không giảm sau 30 epoch, ghi nhớ epoch tốt nhất, huấn luyện lại trên
 toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy trung bình dự báo. Đường cong huấn luyện: `figures/mlp_training_curve_*.png`.
 
-**Baseline.** Seasonal Naive (lấy lag 24h hoặc lag 168h) và trung bình lịch sử theo (giờ, thứ) tính trên tập train; không cần huấn luyện.
+**Baseline.** Seasonal Naive 24h (lặp lại giá trị giờ đó của hôm trước); không cần huấn luyện.
 
 ## 5. Mô phỏng lập lịch
 
-* Chạy trên **đúng khoảng kiểm thử** `SIM_START`–`SIM_END` (22/03–30/04/2019), nên dự báo dùng cho `LP+reserve` luôn là ngoài mẫu.
+* Chạy trên **đúng khoảng kiểm thử** `SIM_START`–`SIM_END` (22/03–30/04/2019), nên dự báo LP-rolling dùng luôn là ngoài mẫu.
 * Bước 15 phút; mỗi phiên có cổng riêng, công suất tối đa `PORT_MAX_KW`; sạc công suất không đổi
   (số xe đồng thời lớn nhất là 51, ít hơn 54 cổng của Caltech). Bước đầu/cuối của phiên chỉ có xe một phần thời gian
   (VD cắm 08:07 thì bước 08:00–08:15 có 8/15): công suất tối đa ở bước đó = 7 kW × tỷ lệ thời gian thực có mặt, nên không
@@ -114,10 +107,7 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
     (`SESSION_VAL_START`), không nhìn tập kiểm thử. Dự báo kWh hơi cao và giờ rời hơi sớm giúp LP thận trọng.
 * Chiến lược: `FCFS-Uncontrolled` (không giới hạn trạm), `FCFS-Capped`, `EDF`, `LLF`, `LP-rolling` (giải lại LP mỗi 15 phút; hàm mục tiêu gồm tiền điện năng, phí công suất đỉnh và khoảng đệm trước
   giờ rời, xem dưới), `LP-basic` (LP-rolling bản đầu, chỉ tiền điện năng: để đo tác dụng của hai cải tiến),
-  `LP+reserve` (LP chừa công suất dự phòng γ·P_max ở các giờ dự báo có nhiều xe đến),
-  `LP+forecast(RandomForest)` (mỗi giờ tương lai thêm một "xe ảo" gộp N̂ xe điển hình từ dự báo số xe đến; thiếu hụt của
-  xe ảo bị phạt `BIG_M_FORECAST` < `BIG_M` nên xe thật luôn được ưu tiên), `LP+forecast(perfect)` (cùng cách nhưng dùng số xe
-  đến thực tế: cận trên của lợi ích mà một dự báo số xe đến có thể mang lại), và `Offline-optimal`
+  `LP-rolling-nofc` (đúng LP-rolling nhưng không dùng dự báo: chênh lệch với LP-rolling là giá trị của dự báo), và `Offline-optimal`
   (một LP cho cả giai đoạn, biết trước mọi xe; là cận dưới chi phí, chỉ chạy ở kịch bản `oracle`).
 * **Quét nhiều mức P_max** (`P_MAX_LIST`, mặc định 20–40 kW) để thấy đánh đổi giữa chi phí và năng lượng không đáp ứng.
 * **Biểu giá khớp với dữ liệu: SCE TOU-EV-4** (Southern California Edison, biểu giá cho hệ thống sạc xe điện đo đếm riêng,
@@ -158,6 +148,12 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
     tăng vì LP dùng công suất tới mức tải dự báo cả khi đỉnh thực của tháng thấp hơn (mục 5.11 của báo cáo).
 * Kết quả: `results/schedule_summary.csv` (mọi kịch bản × P_max), `figures/schedule_tradeoff.png` (đánh đổi theo P_max),
   `schedule_comparison.png` và `schedule_load_profile_day.png` (ở `P_MAX_KW`).
+* **Độ nhạy theo P_max** (`run_06_pmax_sweep.py`): quét P_max 30–120 kW trên khoảng kiểm thử chính cho FCFS-Capped, EDF,
+  LLF, LP-basic, LP-rolling, LP-rolling-nofc và tối ưu biết trước, đánh giá cùng lúc chi phí và chất lượng phục vụ (% năng lượng,
+  kWh thiếu, % xe sạc đủ trước giờ rời); thử thêm mức phạt `BIG_M` gấp 10 (`results/pmax_bigm_check.csv`). In "KHỚP" nếu các
+  mức trùng run_03 cho đúng số của run_03. Kết quả chính: khi biết đúng nhu cầu, từ 50 kW LP-rolling tự giữ đỉnh ~50 kW, rẻ
+  hơn sạc không điều khiển ~36% mà vẫn sạc đủ mọi xe, còn các chiến lược khác dùng hết P_max; khi chỉ có ước lượng, LP vẫn để
+  vài % xe không sạc đủ dù công suất dư (tăng `BIG_M` không đổi được), còn LLF sạc đủ mọi xe (mục 5.12 của báo cáo).
 * Kiểm tra bất biến: `python tests/test_scheduling.py` (không vượt P_max, không cấp quá nhu cầu, tối ưu biết trước ≤ LP cuốn chiếu,
   lịch sử người dùng không rò rỉ thông tin tương lai).
 
@@ -176,17 +172,18 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
 ## 7. Cập nhật báo cáo (`tools/report/`)
 
 ```
-python tools/report/update_report.py             # sau khi chạy lại run_01..run_05
+python tools/report/update_report.py             # sau khi chạy lại run_01..run_06
 python tools/report/update_report.py --no-word   # máy không có Microsoft Word
 ```
 
-Đọc `results/` và `figures/`, rồi viết lại trong `docs/Bao_cao_Version1.docx` mọi con số, bảng kết quả, hình 3–7 và các câu kết
+Đọc `results/` và `figures/`, rồi viết lại trong `docs/Bao_cao_Version1.docx` mọi con số, bảng kết quả, hình 1–10 và các câu kết
 luận phụ thuộc kết quả (có/không có ý nghĩa thống kê, LP có trùng tối ưu không, ...). Phần chữ không phụ thuộc kết quả giữ nguyên,
 nên vẫn sửa tay báo cáo trong Word được. Bản trước được lưu thành `docs/Bao_cao_Version1.docx.bak` (không đưa lên git). Nếu máy có
 Word, script tự cập nhật mục lục; nếu không, mở báo cáo, chuột phải vào mục lục → Update Field.
 
 * `refresh_report_us.py`: số liệu chương 1–8 (dự báo, lập lịch, biểu giá, kiểm định khoảng chính, nhận xét, phụ lục).
 * `refresh_backtest.py`: đoạn về trục thời gian UTC, bootstrap khối và toàn bộ mục 5.11 (dựng lại mỗi lần chạy).
+* `refresh_pmax.py`: mục 5.12 (quét P_max: Bảng 20, Hình 8–10) và các câu liên quan ở tóm tắt, nhận xét, chương 7.
 * `docx_el.py`, `docx_tools.py`: tách và dựng lại đoạn văn, bảng trong `word/document.xml`, giữ định dạng (kể cả chữ đậm).
 * Script tìm đoạn cần sửa theo cụm từ mở đầu của đoạn. Nếu sửa tay câu mở đầu của một đoạn có số liệu, script sẽ báo lỗi
   `KeyError` và không ghi đè báo cáo: sửa lại cụm từ đó trong script hoặc trong báo cáo.
@@ -206,7 +203,6 @@ Một file HTML duy nhất, mở bằng trình duyệt (bấm đúp), **không c
 * Số phiên sau làm sạch phụ thuộc quy tắc lọc trong `clean_sessions` (xem nhật ký in ra); chỉnh `MIN_KWH` và các bước lọc nếu cần.
 * `cost_saving_vs_uncontrolled_%` chỉ có ý nghĩa khi so sánh các chiến lược cùng đáp ứng đủ năng lượng; hãy đọc kèm `pct_energy_served` và `cost_per_kWh_USD` (gồm phí công suất đỉnh; tách riêng ở `energy_cost_USD`, `demand_cost_USD`).
 * Phạt `EPS_EARLY` trong LP chỉ là cách phá hòa: khi hai thời điểm cùng giá thì ưu tiên sạc sớm.
-* Ngưỡng "nhiều xe đến" của `LP+reserve` là phân vị 75% của `N` trên tập train, nay tính trên ~11 tháng thay vì 2 tuần nên khác bản cũ.
 * **Thời gian:** mọi mốc lưu theo giờ thực (UTC); chỉ mục các bảng theo giờ là `timestamp_utc`, cột `local_time`/`time_local`
   là giờ hiển thị. Giờ địa phương chỉ dùng cho đặc trưng lịch, khung giờ giá điện, gom ngày và hình vẽ. Ngày 04/11/2018 có
   25 giờ địa phương, 10/03/2019 có 23 giờ, không gộp và không thiếu (`python tests/test_preprocess.py`). Các mốc trong

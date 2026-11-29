@@ -4,7 +4,7 @@ Chạy sau khi chạy lại run_01..run_05:
     python tools/report/update_report.py             # cập nhật báo cáo (bản cũ lưu thành .docx.bak), rồi nhờ Word cập nhật mục lục
     python tools/report/update_report.py --no-word   # bỏ bước Word (tự cập nhật mục lục: chuột phải mục lục -> Update Field)
 Các bước: giải nén docx -> refresh_data.py (dữ liệu, chương 1–3) -> refresh_report_us.py (số liệu chương 1–8) -> refresh_backtest.py (thời gian UTC, bootstrap khối,
-mục 5.11) -> nén lại. Hai script làm mới chạy được nhiều lần; phần không phụ thuộc kết quả được giữ nguyên.
+mục 5.11) -> refresh_pmax.py (mục 5.12, quét P_max) -> nén lại. Hai script làm mới chạy được nhiều lần; phần không phụ thuộc kết quả được giữ nguyên.
 docx_el.py / docx_tools.py: tách và dựng lại các đoạn, bảng trong word/document.xml mà vẫn giữ định dạng (kể cả chữ đậm).
 """
 import argparse
@@ -41,8 +41,9 @@ def main(src: Path, use_word: bool):
         with zipfile.ZipFile(src) as z:
             names = [n for n in z.namelist() if not n.endswith("/")]   # bỏ mục thư mục: Word có lúc từ chối file có chúng
             z.extractall(u)
-        for script in ("refresh_data.py", "refresh_report_us.py", "refresh_backtest.py"):
+        for script in ("refresh_data.py", "refresh_report_us.py", "refresh_backtest.py", "refresh_pmax.py"):
             subprocess.run([sys.executable, str(HERE / script), str(ROOT), str(u)], check=True, env=env)
+        names += sorted(n for n in (p.relative_to(u).as_posix() for p in u.rglob("*") if p.is_file()) if n not in names)  # ảnh mới
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
             for n in names:
                 z.write(u / n, n)

@@ -33,7 +33,7 @@ bq = pd.read_csv(R / "backtest_session_quantiles.csv")
 st = pd.read_csv(R / "stats_backtest.csv")
 ses = pd.read_csv(C.DATA_PROC / "sessions.csv", parse_dates=["connect"])
 main = pd.read_csv(R / "schedule_summary.csv").set_index(["info", "p_max_kW", "policy"])
-RF = f"LP+forecast({C.RESERVE_MODEL})"
+NF = "LP-rolling-nofc"                       # cùng LP nhưng không dùng dự báo
 W = C.BACKTEST_WINDOWS
 K = len(W)
 ndays = sum((pd.Timestamp(b) - pd.Timestamp(a)).days for a, b in W)
@@ -50,7 +50,7 @@ hl = pd.to_datetime(pd.read_csv(C.DATA_PROC / "hourly.csv", usecols=["local_time
 nday = hl.dt.date.value_counts()
 d25 = " và ".join(f"{d:%d/%m/%Y}" for d in sorted(nday[nday == 25].index))
 d23 = " và ".join(f"{d:%d/%m/%Y}" for d in sorted(nday[nday == 23].index))
-set_if("Lưới giờ dùng giờ địa phương" if has("Lưới giờ dùng giờ địa phương") else "Trục thời gian nội bộ là giờ thực",
+set_if("Trục thời gian nội bộ là giờ thực",
        f"Trục thời gian nội bộ là giờ thực (UTC): {vn(len(hl))} giờ liên tiếp, mỗi giờ xuất hiện đúng một lần, không có ô trống. "
        "Giờ địa phương (Los Angeles) chỉ dùng cho đặc trưng lịch, khung giờ giá điện, gom theo ngày khi thống kê và "
        f"hiển thị; vì vậy ngày {d25} có 25 giờ địa phương (giờ 01:00 xuất hiện hai lần, ở hai giờ thực khác nhau) và ngày "
@@ -69,10 +69,6 @@ set_if("cho cả dự báo và lập lịch",
        "đêm, chu kỳ tuần), nên KTC không bị hẹp giả tạo. Ngày tính theo lịch địa phương. Một khác biệt có ý nghĩa khi KTC không chứa 0.")
 set_if("Bảng 17. Bootstrap", f"Bảng 17. Bootstrap khối {C.BOOT_BLOCK_DAYS} ngày cho các kết luận lập lịch (40 ngày, 10.000 lần)")
 
-# ------------------------------------------------------------------ đánh số lại bảng chương 6 và phụ lục
-set_if("Bảng 18. Danh sách công việc", "Bảng 20. Danh sách công việc đã thực hiện")
-set_if("Bảng 19. Tham số", "Bảng 21. Tham số trong src/config.py")
-
 # ------------------------------------------------------------------ mục 5.11 (dựng lại mỗi lần)
 if has("5.11. Kiểm thử nhiều giai đoạn"):
     a = find(els, "5.11. Kiểm thử nhiều giai đoạn")
@@ -83,8 +79,8 @@ els[i_nx] = para(els[i_nx], "5.12. Nhận xét")
 
 T_body = els[find(els, "Mục 5.5 cho thấy")]
 T_bullet = els[find(els, "Mỗi xe có cổng riêng")]
-T_h2 = els[find(els, "5.9. Đưa dự báo")]
-i = find(els, "Bảng 15. Năng lượng thiếu")
+T_h2 = els[find(els, "5.9. Giá trị của dự báo")]
+i = find(els, "Bảng 15. LP-rolling có và không")
 T_cap, T_spacer = els[i], els[i + 2]
 T7 = els[find(els, "Tối ưu: thiếu", kind="t")]
 P, BL, CAP = (lambda s: para(T_body, s)), (lambda s: para(T_bullet, s)), (lambda s: para(T_cap, s))
@@ -98,8 +94,8 @@ summer_txt = (f", và {n_sum} cửa sổ có ngày thuộc mùa hè 06–09 khi 
 PREV_SUMMER = (5, 6.5)                       # bản dùng chung tham số mùa đông: số cửa sổ hè đắt hơn LP-basic, mức đắt nhất (%)
 PREV_Q, PREV_RED = "0,85 / 0,15", 55        # kết quả bản trước (chọn phân vị trên 4 tuần, LP cũ), ghi lại để so sánh
 # bản 28/11 (LP chưa dùng dự báo): LP-rolling so với LP-basic (predicted 40 kW) giảm kWh thiếu, số cửa sổ, chi phí tăng (%);
-# LP so với không điều khiển gộp và ở khoảng chính (%), phí đỉnh khoảng chính ($); LP+forecast(RF) so với LP (25 kW, kWh)
-PREV_FC = dict(u=630, uw="15/18", c=0.6, sav=44.8, main=43.15, main_d=789.63, rf=512)
+# LP so với không điều khiển gộp và ở khoảng chính (%), phí đỉnh khoảng chính ($)
+PREV_FC = dict(u=630, uw="15/18", c=0.6, sav=44.8, main=43.15, main_d=789.63)
 ch_main = bq[bq.window == C.SIM_START[:10]].iloc[0]
 red_w_main = 100 * (1 - g(C.SIM_START[:10], C.TARIFF, "predicted", 40, "LP-rolling", "unmet_energy_kWh")
                     / g(C.SIM_START[:10], C.TARIFF, "declared", 40, "LP-rolling", "unmet_energy_kWh"))
@@ -110,21 +106,21 @@ for a, b in W:
     fN = bf[(bf.window == a) & (bf.target == "N")].set_index("model")["MAE"]
     sav = g(a, C.TARIFF, "oracle", 40, "LP-rolling", "cost_saving_vs_uncontrolled_%")
     ud, up = g(a, C.TARIFF, "declared", 40, "LP-rolling", "unmet_energy_kWh"), g(a, C.TARIFF, "predicted", 40, "LP-rolling", "unmet_energy_kWh")
-    lp, rf = g(a, C.TARIFF, "oracle", 25, "LP-rolling", "unmet_energy_kWh"), g(a, C.TARIFF, "oracle", 25, RF, "unmet_energy_kWh")
+    lp, nf = g(a, C.TARIFF, "predicted", 40, "LP-rolling", "unmet_energy_kWh"), g(a, C.TARIFF, "predicted", 40, NF, "unmet_energy_kWh")
     q = bq[bq.window == a].iloc[0]
     rows18.append([wlabel(a, b) + ("*" if is_summer(a, b) else ""), vn(n_s), f"{vn(fN['SeasonalNaive_24h'], 2)} → {vn(fN['MLP'], 2)}", vn(sav, 2) + "%",
-                   (vn(100 * (1 - up / ud)) + "%") if ud > 0.05 else "–", vn(lp - rf, 1) + " kWh", f"{vn(q.q_kwh, 2)} / {vn(q.q_dur, 2)}"])
+                   (vn(100 * (1 - up / ud)) + "%") if ud > 0.05 else "–", vn(nf - lp, 1) + " kWh", f"{vn(q.q_kwh, 2)} / {vn(q.q_dur, 2)}"])
 t18 = table(T7, ["Cửa sổ", "Số phiên", "MAE N: SN24 → MLP", "LP tiết kiệm (oracle, 40 kW)", "Dự báo từng xe: giảm kWh thiếu (40 kW)",
-                 "Dự báo xe đến: giảm kWh thiếu (oracle, 25 kW)", "Phân vị chọn (kWh / đỗ)"], rows18)
+                 "Dùng dự báo trong LP: giảm kWh thiếu (predicted, 40 kW)", "Phân vị chọn (kWh / đỗ)"], rows18)
 
 lab = {f"LP-rolling so với FCFS-Uncontrolled": "LP so với không điều khiển: tiết kiệm",
        "predicted so với declared (LP-rolling)": "Dự báo từng xe so với khai báo: giảm thiếu",
        "LLF so với LP-rolling": "LLF so với LP: giảm thiếu",
-       f"{RF} so với LP-rolling": "LP + dự báo xe đến (RF): giảm thiếu",
-       f"LP+forecast(perfect) so với {RF}": "Dự báo hoàn hảo so với RF: giảm thiếu",
+       "LP-rolling so với LP-rolling-nofc": "LP dùng dự báo so với không dự báo",
        "LP-rolling so với LP-basic": "LP cải tiến so với LP cơ bản"}
 def flab(c, metric=""):
-    if c == "LP-rolling so với LP-basic": return lab[c] + (": tiết kiệm" if "chi phí" in metric else ": giảm thiếu")
+    if c in ("LP-rolling so với LP-basic", "LP-rolling so với LP-rolling-nofc"):
+        return lab[c] + (": tiết kiệm" if "chi phí" in metric else ": giảm thiếu")
     if c in lab: return lab[c]
     m = re.match(r"(\w+) so với (\w+)", c)
     nm = {"SeasonalNaive_24h": "SN24", "RandomForest": "RF"}
@@ -234,7 +230,8 @@ b2, c2 = s2.loc[(0.0, "proxy")], s2.loc[(C.LP_PEAK_ALPHA or 0.0, C.LP_PEAK_COEF)
 od = t2[(t2["info"] == "oracle") & (t2.p_max == t2.p_max.max())].set_index(["alpha", "coef"]).demand_cost
 fa = od.xs("full", level="coef").idxmin()
 r_sav = st[st.comparison == "LP-rolling so với FCFS-Uncontrolled"].iloc[0]
-r_rf = st[st.comparison == f"{RF} so với LP-rolling"].iloc[0]
+nf_st = st[st.comparison == "LP-rolling so với LP-rolling-nofc"]
+nf_u, nf_c = nf_st[~nf_st.metric.str.contains("chi phí")].iloc[0], nf_st[nf_st.metric.str.contains("chi phí")].iloc[0]
 gm = lambda c: g(mw, C.TARIFF, "oracle", 40, "LP-rolling", c)
 fc_txt = (f"**LP dùng dự báo.** LP-rolling dùng dự báo Random Forest ngoài mẫu theo ba cách: (1) phần đệm chống dồn tải chỉ bật cho "
           f"xe mà dự báo còn ít nhất {vn(C.LP_GATE_ARRIVALS, 1)} xe đến trước giờ rời của nó; (2) phần đệm cho độ bất định của giờ "
@@ -252,9 +249,10 @@ fc_txt = (f"**LP dùng dự báo.** LP-rolling dùng dự báo Random Forest ngo
           f"{vn(PREV_FC['c'], 1)}%). Cái giá nằm ở kịch bản oracle: mục tiêu đỉnh làm LP dùng công suất tới mức tải dự báo ngay cả "
           f"khi đỉnh thực của tháng thấp hơn, nên LP tiết kiệm {vn(r_sav.estimate, 1)}% so với sạc không điều khiển (bản trước "
           f"{vn(PREV_FC['sav'], 1)}%); ở khoảng kiểm thử chính {vn(gm('cost_saving_vs_uncontrolled_%'), 2)}% (bản trước "
-          f"{vn(PREV_FC['main'], 2)}%), phí đỉnh tăng từ ${vn(PREV_FC['main_d'], 2)} lên ${vn(gm('demand_cost_USD'), 2)}. Vì "
-          f"LP-rolling đã dùng dự báo, LP+forecast chỉ giảm thêm {vn(r_rf.estimate)} kWh thiếu ở 25 kW (bản trước "
-          f"{vn(PREV_FC['rf'])} kWh).")
+          f"{vn(PREV_FC['main'], 2)}%), phí đỉnh tăng từ ${vn(PREV_FC['main_d'], 2)} lên ${vn(gm('demand_cost_USD'), 2)}. So với "
+          f"cùng LP không dùng dự báo (predicted, 40 kW, gộp {K} cửa sổ), dự báo giảm {vn(nf_u.estimate)} kWh thiếu "
+          f"({ci(nf_u, ' kWh')}, {nf_u.windows_positive} cửa sổ cùng chiều), chi phí {'tăng' if nf_c.estimate < 0 else 'giảm'} "
+          f"{vn(abs(nf_c.estimate), 1)}% ({ci(nf_c, '%', -1 if nf_c.estimate < 0 else 1)}).")
 sec.append(P(fc_txt))
 qd_mode = bq.q_dur.mode().iloc[0]
 red_m = st[(st.comparison == "predicted so với declared (LP-rolling)") & st.config.str.contains(", 40")].iloc[0]
@@ -279,25 +277,26 @@ i_nx = find(els, "5.12. Nhận xét")
 els[i_nx:i_nx] = sec
 
 # ------------------------------------------------------------------ tóm tắt
-def short(comp, cfg_part):
-    r = st[(st.comparison == comp) & st.config.str.contains(cfg_part, regex=False)].iloc[0]
+def short(comp, cfg_part, unmet=False):
+    r = st[(st.comparison == comp) & st.config.str.contains(cfg_part, regex=False)]
+    r = (r[~r.metric.str.contains("chi phí")] if unmet else r).iloc[0]
     unit = "%" if r.metric.startswith("%") else " kWh"
     return r, f"{vn(r.estimate, 1)}{unit} (KTC {vn(r.CI95_low, 1)} – {vn(r.CI95_high, 1)}{unit}, {r.windows_positive} cửa sổ cùng chiều)"
 r1, s1 = short("LP-rolling so với FCFS-Uncontrolled", f"{C.TARIFF}, oracle, 40")
 r2, s2 = short("predicted so với declared (LP-rolling)", f"{C.TARIFF}, predicted/declared, 40")
-r3, s3 = short(f"{RF} so với LP-rolling", f"{C.TARIFF}, oracle, 25")
+r3, s3 = short("LP-rolling so với LP-rolling-nofc", f"{C.TARIFF}, predicted, 40", unmet=True)
 sum_txt = (f"Kiểm thử trên {K} cửa sổ liên tiếp ({ndays} ngày): LP tiết kiệm {s1}; dự báo từng xe giảm kWh thiếu {s2}"
-           f"{'' if r2.significant_95 == 'có' else ' – không có ý nghĩa khi gộp'}; dự báo xe đến giảm kWh thiếu ở 25 kW {s3}"
+           f"{'' if r2.significant_95 == 'có' else ' – không có ý nghĩa khi gộp'}; dùng dự báo trong LP giảm kWh thiếu (predicted, 40 kW) {s3}"
            f"{'' if r3.significant_95 == 'có' else ' – không có ý nghĩa khi gộp'}.")
 if has("Kiểm thử trên") and has("cửa sổ liên tiếp ("):
     set_if("cửa sổ liên tiếp (", sum_txt)
 else:
-    i = find(els, "Dự báo số xe đến chỉ có ích")
+    i = find(els, "Dự báo số xe đến và tải trạm giúp LP")
     els[i + 1:i + 1] = [para(els[i], sum_txt)]
 set_if("Bản cập nhật ngày 25/11/2026",
        "Bản cập nhật ngày 25/11/2026 bổ sung hai hướng gắn dự báo với lập lịch: (1) dự báo nhu cầu của từng xe (kWh cần, thời gian "
        "đỗ) bằng học máy từ lịch sử của chính người dùng, tạo thành kịch bản thông tin thứ ba “predicted”; (2) LP+forecast, đưa dự báo "
-       "số xe đến vào LP dưới dạng “xe ảo”. Chi phí điện tính theo biểu giá SCE TOU-EV-4 khớp với nơi lấy dữ liệu, gồm phí công suất đỉnh (mục 5.3). Trục thời "
+       "số xe đến vào LP dưới dạng “xe ảo” (đã bỏ ở bản 29/11 vì tác dụng nhỏ). Chi phí điện tính theo biểu giá SCE TOU-EV-4 khớp với nơi lấy dữ liệu, gồm phí công suất đỉnh (mục 5.3). Trục thời "
        "gian nội bộ dùng giờ thực (UTC) nên không gộp hay thiếu giờ khi chuyển giờ mùa hè/đông. Các kết luận được kiểm định bằng "
        f"Diebold–Mariano và bootstrap khối {C.BOOT_BLOCK_DAYS} ngày, rồi lặp lại trên {K} cửa sổ kiểm thử liên tiếp (mục 5.10–5.11).")
 
@@ -325,7 +324,9 @@ else:
 upd2 = ("Bản cập nhật ngày 29/11/2026 cho LP dùng dự báo ngoài mẫu: bật khoảng đệm chống dồn tải theo dự báo số xe đến, thêm "
         "khoảng đệm cho độ bất định của giờ rời theo kịch bản thông tin, và đặt mục tiêu đỉnh tháng từ dự báo tải. Kết quả: ít kWh "
         f"thiếu hơn ({rb_u.windows_positive} cửa sổ cùng chiều so với LP-basic), nhưng mục tiêu đỉnh không giảm được phí đỉnh và ở "
-        "kịch bản oracle làm chi phí tăng nhẹ (mục 5.11).")
+        "kịch bản oracle làm chi phí tăng nhẹ (mục 5.11). Cùng đợt này, mô hình chính được thu gọn: bỏ LP+reserve, LP+forecast "
+        "(“xe ảo”) và ba mô hình dự báo phụ (trung bình lịch sử, Decision Tree, Seasonal Naive 168h); giá trị của dự báo được đo "
+        "bằng cùng LP không dùng dự báo (mục 5.9).")
 if has("Bản cập nhật ngày 29/11/2026"):
     set_if("Bản cập nhật ngày 29/11/2026", upd2)
 else:
@@ -348,13 +349,9 @@ set_if("Dự báo nhu cầu từng xe có giá trị",
        "ích ổn định."))
 
 # ------------------------------------------------------------------ chương 7
-set_if("Chỉ có một khoảng kiểm thử 40 ngày" if has("Chỉ có một khoảng kiểm thử 40 ngày") else
-       "Chỉ có một năm dữ liệu" if has("Chỉ có một năm dữ liệu") else "Chỉ có dữ liệu của một trạm",
+set_if("Chỉ có dữ liệu của một trạm",
        f"Chỉ có dữ liệu của một trạm: kiểm thử nhiều giai đoạn gồm {K} cửa sổ ({ndays} ngày), nhưng các cửa sổ đầu có ít dữ "
        "liệu huấn luyện và nằm sát giai đoạn chuyển chế độ; chưa kiểm tra trên trạm khác. Bootstrap khối vẫn coi các khối là độc lập.")
-set_if("tập kiểm thử chỉ đại diện cho chế độ ít xe",
-       "Dữ liệu có sự thay đổi chế độ từ 11/2018; khoảng kiểm thử chính chỉ thuộc chế độ ít xe, còn các cửa sổ ở mục 5.11 trải cả "
-       "hai chế độ.")
 sa = pd.read_csv(C.DATA_PROC / "sessions.csv", parse_dates=["connect", "disconnect", "done_charging", "requested_departure"])
 sa = sa.sort_values("connect").reset_index(drop=True)
 ins = (sa.connect >= T.utc(C.SIM_START)) & (sa.connect < T.utc(C.SIM_END))
@@ -367,17 +364,13 @@ set_if("Mô hình nhu cầu từng xe cần userID",
 set_if("kết hợp LP với cơ chế an toàn kiểu LLF",
        "**Lập lịch:** chọn tham số khoảng đệm theo mức đông của trạm chứ không chỉ theo mùa giá (hè 2018 đông gấp đôi hè 2019 "
        "nên mức phạt chọn được vẫn cao); kết hợp LP với cơ chế an "
-       "toàn kiểu LLF (buộc sạc ngay xe có độ trễ cho phép nhỏ) để giảm năng lượng thiếu khi thông tin không chắc chắn; LP nhiều kịch "
+       "toàn kiểu LLF (buộc sạc ngay xe có độ trễ cho phép nhỏ, dùng công suất dư để sạc tiếp) để giảm năng lượng thiếu khi thông tin không chắc chắn (mục 5.12: khi trạm dư công suất, LP vẫn để một phần xe không sạc đủ còn LLF thì không); LP nhiều kịch "
        "bản dùng cả phân phối dự báo thay vì một phân vị; LP có tầm nhìn tới cuối tháng cho phí công suất đỉnh (mục tiêu đỉnh "
-       "bằng α × tải dự báo lớn nhất trong tầm nhìn 24 giờ chưa giảm được phí đỉnh, mục 5.11).")
-set_if("Dữ liệu: bổ sung 05/2019", "Dữ liệu: thử trên trạm khác của ACN-Data (JPL, Office001) để kiểm tra khả năng khái quát.")
+       "bằng α × tải dự báo lớn nhất trong tầm nhìn 24 giờ chưa giảm được phí đỉnh, mục 5.11; khi không bị giới hạn, LP tự để đỉnh cao hơn mức cần, mục 5.12).")
 set_if("python download_caltech.py ",
        f"python download_caltech.py --start {pd.Timestamp(C.DATA_START):%Y-%m-%d} --end "
        f"{pd.Timestamp(C.DATA_END) - pd.Timedelta(days=1):%Y-%m-%d}   # tải dữ liệu (cần mạng)")
 set_if("python run_05_backtest.py", "python run_05_backtest.py               # kiểm thử nhiều giai đoạn (~70 phút)")
-if has("backtest nhiều cửa sổ (rolling-origin), "):
-    i = find(els, "backtest nhiều cửa sổ (rolling-origin), ")
-    els[i] = rewrite(els[i], [("backtest nhiều cửa sổ (rolling-origin), ", "")])
 
 # ------------------------------------------------------------------ chương 6, 8, phụ lục
 i = find(els, "Mở rộng dữ liệu 12 tháng", kind="t")
@@ -397,7 +390,10 @@ for name, content, files in [
          "config.py, download_caltech.py, run_01_preprocess.py, tools/report/refresh_data.py"),
         ("LP dùng dự báo", "Khoảng đệm chống dồn tải bật theo dự báo số xe đến; khoảng đệm cho độ bất định của giờ rời theo kịch "
          "bản; mục tiêu đỉnh tháng từ dự báo tải; tham số chọn trên 25/01–21/03/2019",
-         "scheduling.py, config.py, run_03_schedule.py, backtest.py, tools/tune_lp_forecast.py")]:
+         "scheduling.py, config.py, run_03_schedule.py, backtest.py, tools/tune_lp_forecast.py"),
+        ("Thu gọn mô hình", "Bỏ LP+reserve, LP+forecast (xe ảo), dự báo hoàn hảo và ba mô hình dự báo phụ (trung bình lịch sử, "
+         "Decision Tree, SN168); thêm LP-rolling-nofc để đo giá trị của dự báo; xóa dữ liệu 1 tháng cũ và script sinh dữ liệu giả",
+         "scheduling.py, forecasting.py, stats_tests.py, backtest.py, run_03_schedule.py, make_demo_page.py")]:
     if name not in ptext(els[i]):
         rs = rows_of(els[i]); last = rs[-1]
         n0 = int(ptext(re.findall(r'<w:tc>.*?</w:tc>', last, re.S)[0]))

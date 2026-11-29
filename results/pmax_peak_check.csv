@@ -1,0 +1,7 @@
+info,p_max_kW,BIG_M,peak_alpha,policy,total_cost_USD,energy_cost_USD,demand_cost_USD,cost_per_kWh_USD,peak_load_kW,steps_over_Pmax,peak_window_energy_kWh,pct_sessions_fully_charged,pct_energy_served,unmet_energy_kWh,mean_solve_time_s,solver_fallbacks
+oracle,120.0,10.0,0.8,LP,1827.81,835.06,992.75,0.16073,49.85,0,2338.6,100.0,100.0,0.0,0.004,0
+oracle,120.0,10.0,0.0,LP,1667.79,842.24,825.55,0.14666,42.17,0,2921.1,100.0,100.0,0.0,0.0041,0
+declared,120.0,10.0,0.8,LP,2155.82,836.22,1319.6,0.19086,69.48,0,2380.6,97.7,99.33,76.5,0.0035,0
+declared,120.0,10.0,0.0,LP,2093.44,835.96,1257.47,0.18563,65.26,0,2465.4,97.48,99.17,94.4,0.0035,0
+predicted,120.0,10.0,0.8,LP,1826.76,834.01,992.75,0.16249,49.85,0,2820.7,96.25,98.86,129.3,0.0037,0
+predicted,120.0,10.0,0.0,LP,1802.63,833.32,969.3,0.16083,50.09,0,2966.0,96.17,98.56,163.2,0.0037,0

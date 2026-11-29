@@ -1,6 +1,6 @@
 """
 Chạy:  python run_01_preprocess.py                      (dùng data/raw)
-       python run_01_preprocess.py --raw-dir data/demo  (chạy thử với dữ liệu giả)
+       python run_01_preprocess.py --raw-dir <thư mục khác>  (đọc dữ liệu thô từ thư mục khác data/raw)
 Sinh ra: data/processed/sessions.csv, hourly.csv, features.csv
 """
 import argparse

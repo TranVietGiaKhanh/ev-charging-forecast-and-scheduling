@@ -38,13 +38,11 @@ def test_invariants_and_offline_is_lower_bound():
     s = make_sessions()
     p_max = 30.0
     s["kwh_pred"], s["dur_pred"] = 8.0, 3.0
-    arr = pd.Series(1.5, index=pd.date_range(T.utc(C.SIM_START), periods=48, freq="h"))
-    fc = pd.DataFrame({"N": arr, "L": 20.0})
+    fc = pd.DataFrame({"N": 1.5, "L": 20.0}, index=pd.date_range(T.utc(C.SIM_START), periods=48, freq="h"))
     for info in ["oracle", "declared", "predicted"]:
         P = S.Problem(s, info, defaults=(8.0, 5.0))
         for r in [S.run_priority_policy(P, "edf", p_max), S.run_priority_policy(P, "llf", p_max),
-                  S.run_lp_policy(P, p_max, verbose=False), S.run_lp_policy(P, p_max, verbose=False, arrivals=arr),
-                  S.run_lp_policy(P, p_max, verbose=False, fc=fc)]:
+                  S.run_lp_policy(P, p_max, verbose=False), S.run_lp_policy(P, p_max, verbose=False, fc=fc)]:
             check(P, r, p_max)
     P = S.Problem(s, "oracle")
     off = S.run_offline_optimum(P, p_max)

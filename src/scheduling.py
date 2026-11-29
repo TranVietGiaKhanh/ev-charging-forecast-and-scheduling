@@ -67,7 +67,6 @@ class Problem:
         info     : "oracle", "declared" hoặc "predicted" (xem config.INFO_SCENARIOS);
                    "predicted" cần cột kwh_pred, dur_pred (do run_02b_session_model.py sinh ra)
         defaults : (kWh, số giờ đỗ) điển hình: dùng cho phiên KHÔNG khai báo ở kịch bản "declared"
-                   và cho "xe ảo" của LP+forecast
         """
         self.sessions = s = sessions.reset_index(drop=True)
         self.info = info
@@ -127,7 +126,6 @@ class Problem:
         sd = pd.DatetimeIndex(self.step_day)                      # tháng tính theo ngày đã gộp, giống daily_costs
         self.step_month = np.asarray(sd.year * 12 + sd.month)
         self.step_dom, self.step_dim = np.asarray(sd.day), np.asarray(sd.days_in_month)
-        self.step_hour = self.step_time.floor("h")                 # để ghép với dự báo theo giờ
 
         self.starts_at = {}
         for i, k in enumerate(self.start):
@@ -256,14 +254,10 @@ def _solve_lp(P: Problem, pmax, begins, ends, need, cap, k0, slack=C.BIG_M, f_be
     return res.x[:n_p], var_sess, var_step
 
 
-def run_lp_policy(P: Problem, p_max: float, R_step=None, name="LP", verbose=True, arrivals=None,
-                  demand=C.LP_DEMAND_CHARGE, safety=True, fc=None) -> Result:
+def run_lp_policy(P: Problem, p_max: float, name="LP", verbose=True, demand=C.LP_DEMAND_CHARGE, safety=True,
+                  fc=None) -> Result:
     """
     Cuốn chiếu: tại MỖI bước 15 phút giải lại LP với thông tin bộ lập lịch đang có, chỉ áp dụng bước hiện tại.
-    arrivals : (tùy chọn) dự báo số xe đến mỗi giờ (pd.Series theo giờ). Khi có, mỗi giờ tương lai trong tầm nhìn
-               được thêm một "xe ảo" gộp n_h xe điển hình (P.defaults: kWh, giờ đỗ; công suất n_h * PORT_MAX_KW).
-               Thiếu hụt của xe ảo bị phạt BIG_M_FORECAST < BIG_M nên LP không bao giờ hy sinh xe thật cho xe ảo,
-               nhưng sẵn sàng trả thêm tiền điện để chừa chỗ cho xe sắp đến.
     demand   : đưa phí công suất đỉnh vào hàm mục tiêu. Phí tháng được xấp xỉ cho cửa sổ 24 giờ bằng
                demand_charge / số ngày còn lại của tháng (như Lee et al. 2021), chỉ tính phần vượt đỉnh đã ghi nhận trong tháng.
     safety   : phạt mềm việc sạc trong khoảng đệm trước giờ rời dự kiến (config: LP_SAFETY_H chống dồn tải khi có xe đến sau,
@@ -278,14 +272,8 @@ def run_lp_policy(P: Problem, p_max: float, R_step=None, name="LP", verbose=True
     load = np.zeros(P.n_steps)
     active, times, n_fallback = [], [], 0
     H, sph = C.HORIZON_MAX_STEPS, int(round(1 / DT))         # sph = số bước mỗi giờ
-    if arrivals is not None:
-        hours = pd.date_range(P.t0, periods=P.n_steps // sph + 1, freq="h")
-        # làm tròn 6 chữ số: dự báo RF tính song song lệch ~1e-15 giữa các lần chạy, đủ làm LP chọn nghiệm khác
-        n_fc = np.clip(arrivals.reindex(hours).fillna(0.0).values, 0, None).round(6)
-        e_typ, d_typ = P.defaults
-        d_steps = max(1, int(round(d_typ / DT)))
     nf = lf = None
-    if fc is not None:
+    if fc is not None:   # làm tròn 6 chữ số: dự báo RF tính song song lệch ~1e-15 giữa các lần chạy, đủ làm LP chọn nghiệm khác
         hrs = pd.date_range(P.t0, periods=P.n_steps // sph + 2, freq="h")
         nf = np.clip(fc["N"].reindex(hrs).fillna(0.0).values, 0, None).round(6)
         lf = np.clip(fc["L"].reindex(hrs).fillna(0.0).values, 0, None).round(6)
@@ -303,17 +291,7 @@ def run_lp_policy(P: Problem, p_max: float, R_step=None, name="LP", verbose=True
             fb_, fe_ = P.avail(a, k), np.where(ends == P.end[a], P.f_last[a], 1.0)
         else:
             fb_, fe_ = np.where(k == P.start[a], P.f_arrive[a], 1.0), np.ones(len(a))
-        if arrivals is not None:
-            j = np.arange(k // sph + 1, min((k + H - 1) // sph + 1, len(n_fc)))   # các giờ bắt đầu SAU bước k
-            j = j[n_fc[j] > 0.01]
-            fb = sph * j
-            pm, beg = np.r_[pm, n_fc[j] * C.PORT_MAX_KW], np.r_[beg, fb]
-            ends, need = np.r_[ends, np.minimum(fb + d_steps, min(k + H, P.n_steps))], np.r_[need, n_fc[j] * e_typ]
-            slack = np.r_[slack, np.full(len(j), C.BIG_M_FORECAST)]
-            fb_, fe_ = np.r_[fb_, np.ones(len(j))], np.r_[fe_, np.ones(len(j))]
         cap = np.full(int(ends.max()) - k, float(p_max))
-        if R_step is not None:
-            cap[1:] -= R_step[k + 1:k + len(cap)]               # chỉ chừa dự phòng cho các bước TƯƠNG LAI
         late = None
         if safety:                                           # khoảng đệm chỉ cho xe thật có giờ rời nằm trong tầm nhìn
             late = np.full(len(ends), np.inf)
@@ -386,12 +364,6 @@ def run_offline_optimum(P: Problem, p_max: float, name="Offline-optimal", demand
     load = np.bincount(var_step, weights=x, minlength=P.n_steps)
     delivered = np.bincount(var_sess, weights=x * DT, minlength=P.n)
     return Result(name, load, delivered, [time.perf_counter() - t1])
-
-
-def build_reserve(P: Problem, nhat: pd.Series, thr: float, gamma: float, p_max: float):
-    """R_t = gamma * P_max ở các giờ mà số xe đến DỰ BÁO >= thr; các giờ khác (hoặc chưa có dự báo) R_t = 0."""
-    nh = nhat.reindex(P.step_hour).values
-    return np.where(np.nan_to_num(nh, nan=-1.0) >= thr, gamma * p_max, 0.0)
 
 
 # ================================================================== chỉ số đánh giá

@@ -37,7 +37,7 @@ def setup():
     defaults = (float(past.kwh_delivered.median()), float(past.duration_h.median()))
     bp = pd.read_csv(C.RESULTS / "backtest_forecast_predictions.csv", index_col=0, parse_dates=True)
     bp = bp[(bp.index >= v0) & (bp.index < v1)]
-    fc = pd.DataFrame({"N": bp[f"N_{C.RESERVE_MODEL}"], "L": bp[f"L_{C.RESERVE_MODEL}"]})
+    fc = pd.DataFrame({"N": bp[f"N_{C.FORECAST_MODEL}"], "L": bp[f"L_{C.FORECAST_MODEL}"]})
     assert len(fc) == int((v1 - v0) / pd.Timedelta(hours=1)), "thiếu dự báo cho khoảng kiểm định: chạy run_05 trước"
     return sim, defaults, fc, v0
 
