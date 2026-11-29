@@ -372,7 +372,8 @@ lim = (f"Phép quét P_max (mục 5.12) chạy đủ 30–120 kW trên khoảng 
 if set_if("Phép quét P_max (mục 5.12)", lim) is None:
     j = find(els, "7.2. Hướng phát triển", find(els, "7.1. Hạn chế", find(els, "5.14. Nhận xét")))
     els[j:j] = [para(els[j - 1], lim)]
-for after, cmd in [("python run_05_backtest.py", "python run_06_pmax_sweep.py             # quét P_max 30–120 kW, chi phí và QoS (~5 phút)"),
+for after, cmd in [("python download_caltech.py", "python run_all.py                       # mọi bước dưới đây + test bằng một lệnh (~2 giờ; --quick: ~10 phút)"),
+                   ("python run_05_backtest.py","python run_06_pmax_sweep.py             # quét P_max 30–120 kW, chi phí và QoS (~5 phút)"),
                    ("python run_06_pmax_sweep.py", "python run_06_pmax_sweep.py --windows   # quét P_max trên 18 cửa sổ (~15 phút, sau run_05)"),
                    ("python run_06_pmax_sweep.py --windows", "python run_07_lp_ablation.py            # thí nghiệm hàm mục tiêu LP (~25 phút)")]:
     key = cmd.split("#")[0].strip()                        # cả dòng lệnh, không phải tên file trong lời văn
@@ -381,6 +382,12 @@ for after, cmd in [("python run_05_backtest.py", "python run_06_pmax_sweep.py   
     else:
         j = find(els, after)
         els[j + 1:j + 1] = [para(els[j], cmd)]
+repro = ("Đã kiểm tra tái lập trên môi trường sạch (clone mới của đúng commit đã đưa lên GitHub, môi trường Python mới chỉ cài requirements.txt, Python "
+         "3.14.4): python run_all.py --quick cho lại đúng từng con số của dữ liệu đã xử lý, kết quả lập lịch, phép quét P_max và mọi "
+         "hình, chỉ khác thời gian giải LP (phụ thuộc máy).")
+if set_if("Đã kiểm tra tái lập trên môi trường sạch", repro) is None:
+    j = find(els, "Kết quả: bảng trong results/")
+    els[j + 1:j + 1] = [para(els[j], repro)]
 i = find(els, "Mở rộng dữ liệu 12 tháng", kind="t")
 for name, content, files in [
         ("Độ nhạy theo P_max", f"Quét P_max {vn(p0)}–{vn(p1)} kW cho các chiến lược chính, đánh giá cùng lúc chi phí và chất lượng "
@@ -392,7 +399,11 @@ for name, content, files in [
          "scheduling.py, tools/tune_hybrid.py, run_03_schedule.py, backtest.py, stats_tests.py, run_06_pmax_sweep.py"),
         ("Quét P_max trên 18 cửa sổ", f"Lặp phép quét ở P_max {', '.join(vn(p) for p in sorted(wd.p_max_kW.unique()))} kW trên "
          f"{len(WEND)} cửa sổ của mục 5.11 (dùng lại dự báo và phân vị đã chọn); phát hiện mùa hè LP gần như không tiết kiệm khi "
-         "giới hạn lỏng", "run_06_pmax_sweep.py, tools/report/refresh_pmax.py")]:
+         "giới hạn lỏng", "run_06_pmax_sweep.py, tools/report/refresh_pmax.py"),
+        ("Rà soát phương pháp", "Gọi kWhDelivered là đại lượng đại diện cho nhu cầu; kiểm định dự báo bằng các phép so sánh định sẵn, "
+         "hiệu chỉnh Holm; kiểm định gộp riêng các cửa sổ hoàn toàn ngoài mẫu; thử MLP thay Random Forest làm đầu vào LP; lệnh "
+         "run_all.py và kiểm tra tái lập trên môi trường sạch",
+         "stats_tests.py, tools/tune_lp_forecast.py, tools/compare_forecast_model.py, run_all.py")]:
     if name not in ptext(els[i]):
         rs = rows_of(els[i]); last = rs[-1]
         n0 = int(ptext(re.findall(r'<w:tc>.*?</w:tc>', last, re.S)[0]))

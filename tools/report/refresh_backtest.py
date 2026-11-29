@@ -95,6 +95,10 @@ summer_txt = (f", và {n_sum} cửa sổ có ngày thuộc mùa hè 06–09 khi 
 ch_main = bq[bq.window == C.SIM_START[:10]].iloc[0]
 red_w_main = 100 * (1 - g(C.SIM_START[:10], C.TARIFF, "predicted", 40, "LP-rolling", "unmet_energy_kWh")
                     / g(C.SIM_START[:10], C.TARIFF, "declared", 40, "LP-rolling", "unmet_energy_kWh"))
+CLEAN0 = C.SIM_START[:10]          # tham số LP mùa đông chọn trên [SESSION_VAL_START, SIM_START): từ cửa sổ này trở đi mới ngoài mẫu
+NCL = sum(a >= CLEAN0 for a, _ in W)
+n_pre = sum(pd.Timestamp(b) <= pd.Timestamp(C.SESSION_VAL_START) for a, b in W)
+n_ovl = K - NCL - n_pre
 rows18 = []
 for a, b in W:
     w0, w1 = T.utc(a), T.utc(b)
@@ -104,7 +108,7 @@ for a, b in W:
     ud, up = g(a, C.TARIFF, "declared", 40, "LP-rolling", "unmet_energy_kWh"), g(a, C.TARIFF, "predicted", 40, "LP-rolling", "unmet_energy_kWh")
     lp, nf = g(a, C.TARIFF, "predicted", 40, "LP-rolling", "unmet_energy_kWh"), g(a, C.TARIFF, "predicted", 40, NF, "unmet_energy_kWh")
     q = bq[bq.window == a].iloc[0]
-    rows18.append([wlabel(a, b) + ("*" if is_summer(a, b) else ""), vn(n_s), f"{vn(fN['SeasonalNaive_24h'], 2)} → {vn(fN['MLP'], 2)}", vn(sav, 2) + "%",
+    rows18.append([wlabel(a, b) + ("*" if is_summer(a, b) else "") + ("†" if a < CLEAN0 else ""), vn(n_s), f"{vn(fN['SeasonalNaive_24h'], 2)} → {vn(fN['MLP'], 2)}", vn(sav, 2) + "%",
                    (vn(100 * (1 - up / ud)) + "%") if ud > 0.05 else "–", vn(nf - lp, 1) + " kWh", f"{vn(q.q_kwh, 2)} / {vn(q.q_dur, 2)}"])
 t18 = table(T7, ["Cửa sổ", "Số phiên", "MAE N: SN24 → MLP", "LP tiết kiệm (oracle, 40 kW)", "Dự báo từng xe: giảm kWh thiếu (40 kW)",
                  "Dùng dự báo trong LP: giảm kWh thiếu (predicted, 40 kW)", "Phân vị chọn (kWh / đỗ)"], rows18)
@@ -131,9 +135,11 @@ rows19 = []
 for _, r in st.iterrows():
     unit, d = ("%", 1) if r.metric.startswith("%") else (" kWh", 1)
     rows19.append([flab(r.comparison, r.metric), fcfg(r.config), f"{vn(r.estimate, d)}{unit}", f"{vn(r.CI95_low, d)} – {vn(r.CI95_high, d)}{unit}",
-                   r.windows_positive, f"{vn(r.window_min, d)} – {vn(r.window_max, d)}{unit}", r.significant_95.capitalize()])
-t19 = table(T7, ["Kết luận", "Cấu hình", f"Gộp {K} cửa sổ", "KTC 95%", "Số cửa sổ cùng chiều", "Theo cửa sổ: nhỏ nhất – lớn nhất",
-                 "Có ý nghĩa?"], rows19)
+                   f"{r.windows_positive}; {vn(r.window_min, d)} – {vn(r.window_max, d)}{unit}",
+                   f"{vn(r.clean_estimate, d)}{unit} ({vn(r.clean_CI95_low, d)} – {vn(r.clean_CI95_high, d)}{unit}; {r.clean_windows_positive})",
+                   f"{r.significant_95.capitalize()} / {r.clean_significant_95.capitalize()}"])
+t19 = table(T7, ["Kết luận", "Cấu hình", f"Gộp {K} cửa sổ", "KTC 95%", "Số cửa sổ cùng chiều; theo cửa sổ: nhỏ nhất – lớn nhất",
+                 f"Chỉ {NCL} cửa sổ ngoài mẫu hoàn toàn (KTC 95%; cùng chiều)", f"Có ý nghĩa? ({K} / {NCL} cửa sổ)"], rows19)
 
 # diễn giải sinh từ dữ liệu
 def phrase(r):
@@ -143,10 +149,12 @@ def phrase(r):
     return (f"{lb}, {fcfg(r.config)}: {vn(r.estimate, d)}{unit} (KTC {vn(r.CI95_low, d)} – "
             f"{vn(r.CI95_high, d)}{unit}, {r.windows_positive} cửa sổ cùng chiều)")
 sig, nsig = st[st.significant_95 == "có"], st[st.significant_95 == "không"]
+fcr, sig = sig[sig.group == "Dự báo"], sig[sig.group != "Dự báo"]       # dự báo tóm gọn một câu, chi tiết ở Bảng 19
+csig = st[(st.significant_95 == "có") & (st.clean_significant_95 == "có")]
 mw = C.SIM_START[:10]                                     # cửa sổ trùng khoảng kiểm thử chính
 consistent = abs(g(mw, C.TARIFF, "oracle", 40, "LP-rolling", "total_cost_USD") - float(main.loc[("oracle", 40.0, "LP-rolling"), "total_cost_USD"])) < 0.01
 sec = [
-    para(T_h2, "5.11. Kiểm thử nhiều giai đoạn (rolling-origin)"),
+    para(T_h2, "5.11. Kiểm thử nhiều giai đoạn"),
     P(f"Khoảng kiểm thử 40 ngày chỉ là một giai đoạn và nằm hoàn toàn trong chế độ ít xe. Để xem các kết luận có ổn định theo thời "
       f"gian không, toàn bộ quy trình được lặp lại trên {K} cửa sổ liên tiếp từ {dfmt(W[0][0])} đến "
       f"{dfmt(pd.Timestamp(W[-1][1]) - pd.Timedelta(days=1))} ({ndays} ngày, gồm cả giai đoạn chuyển chế độ 11/2018 và {int((nday != 24).sum())} lần chuyển "
@@ -158,13 +166,34 @@ sec = [
        f"{C.BACKTEST_VAL_DAYS} ngày ngay trước cửa sổ; giá trị mặc định cho phiên không khai báo cũng chỉ học từ các phiên trước đó;"),
     BL("mô phỏng các chiến lược cần cho kết luận chính ở P_max " + " và ".join(vn(p) for p in C.BACKTEST_PMAX) +
        f" kW, biểu giá {C.TARIFFS[C.TARIFF]['name']}, cả ba kịch bản thông tin."),
+    P(f"**Cửa sổ nào hoàn toàn ngoài mẫu.** Dự báo, mô hình từng xe và giá trị mặc định được học lại chỉ từ dữ liệu trước mỗi "
+      "cửa sổ, nhưng các tham số LP mùa đông (mức phạt khoảng đệm, cổng dự báo, khoảng đệm theo kịch bản, mục tiêu đỉnh) được chọn "
+      f"một lần trên {pd.Timestamp(C.SESSION_VAL_START):%d/%m/%Y}–{pd.Timestamp(C.SIM_START) - pd.Timedelta(days=1):%d/%m/%Y}. "
+      f"Vì vậy {n_pre} cửa sổ đầu dùng tham số chọn bằng dữ liệu xảy ra sau chúng và {n_ovl} cửa sổ trùng khoảng chọn tham số "
+      f"(đánh dấu † ở Bảng 18); chỉ {NCL} cửa sổ từ {dfmt(CLEAN0)} trở đi là ngoài mẫu hoàn toàn (tham số mùa hè chọn trên hè 2018, "
+      f"trước mọi cửa sổ). Bảng 19 vì vậy cho kết quả kiểm định trên cả {K} cửa sổ và riêng {NCL} cửa sổ này; {K - NCL} cửa sổ đầu "
+      "nên xem là kiểm thử hồi cứu."),
     P(f"Kết quả theo ngày của mọi cửa sổ được ghép thành {ndays} ngày liên tiếp và kiểm định bằng bootstrap khối {C.BOOT_BLOCK_DAYS} "
       f"ngày; dự báo được kiểm định thêm bằng Diebold–Mariano trên toàn bộ {vn(nh)} giờ."
       + (f" Cửa sổ {wlabel(mw, dict(W)[mw])} cho đúng các con số của mục 5.5–5.9, xác nhận quy trình nhiều giai đoạn nhất quán với quy trình chính." if consistent else "")),
-    CAP(f"Bảng 18. Kết quả theo từng cửa sổ ({wlabel(mw, dict(W)[mw])} là khoảng kiểm thử chính; * = giá mùa hè)"), t18, T_spacer,
+    CAP(f"Bảng 18. Kết quả theo từng cửa sổ ({wlabel(mw, dict(W)[mw])} là khoảng kiểm thử chính; * = giá mùa hè; † = trước hoặc trùng "
+        "khoảng chọn tham số LP)"), t18, T_spacer,
     CAP(f"Bảng 19. Kiểm định gộp {K} cửa sổ (bootstrap khối {C.BOOT_BLOCK_DAYS} ngày, 10.000 lần; “cùng chiều” = số cửa sổ có ước "
         "lượng dương)"), t19, T_spacer,
-    P("Có ý nghĩa thống kê khi gộp mọi cửa sổ: " + ("; ".join(phrase(r) for _, r in sig.iterrows()) if len(sig) else "không có kết luận nào") + "."),
+    P("Có ý nghĩa thống kê khi gộp mọi cửa sổ: "
+      + (f"dự báo: mọi mô hình học máy tốt hơn SN24 ở cả N và L (giảm MAE "
+         f"{vn(fcr[fcr.comparison.str.endswith('SeasonalNaive_24h')].estimate.min(), 1)}–"
+         f"{vn(fcr[fcr.comparison.str.endswith('SeasonalNaive_24h')].estimate.max(), 1)}%), MLP tốt hơn RF ("
+         + ", ".join(f"{r.config[0]}: {vn(r.estimate, 1)}%" for _, r in fcr[fcr.comparison == 'MLP so với RandomForest'].iterrows())
+         + "); " if len(fcr) == (st.group == "Dự báo").sum() else "")
+      + ("; ".join(phrase(r) for _, r in sig.iterrows()) if len(sig) else "không có kết luận lập lịch nào") + "."),
+    P(f"**Chỉ trên {NCL} cửa sổ ngoài mẫu hoàn toàn:** {len(csig)}/{len(st)} kết luận có ý nghĩa khi gộp {K} cửa sổ vẫn có ý nghĩa"
+      + (", tức không kết luận nào dựa vào các cửa sổ dùng tham số chọn sau chúng" if len(csig) == len(st) else
+         " (" + "; ".join(phrase(r) for _, r in st[(st.significant_95 == "có") & (st.clean_significant_95 != "có")].iterrows())
+         + " chỉ có ý nghĩa khi gộp cả các cửa sổ hồi cứu)")
+      + f". Các tổng kWh nhỏ hơn vì {NCL} cửa sổ này đều sau lần chuyển chế độ 11/2018 (ví dụ LLF thiếu ít hơn LP-rolling "
+      f"{vn(float(st[st.comparison == 'LLF so với LP-rolling'].clean_estimate.iloc[0]), 1)} kWh thay vì "
+      f"{vn(float(st[st.comparison == 'LLF so với LP-rolling'].estimate.iloc[0]), 1)} kWh)."),
     P("Không có ý nghĩa khi gộp: " + ("; ".join(phrase(r) for _, r in nsig.iterrows()) if len(nsig) else "không có") + ". "
       "Một kết luận chỉ đứng vững ở khoảng kiểm thử chính mà không đứng vững khi gộp nhiều giai đoạn thì không nên khái quát hóa."),
 ]
@@ -253,6 +282,37 @@ fc_txt = (f"**LP dùng dự báo.** LP-rolling dùng dự báo Random Forest ngo
           f"({ci(nf_u, ' kWh')}, {nf_u.windows_positive} cửa sổ cùng chiều), chi phí {'tăng' if nf_c.estimate < 0 else 'giảm'} "
           f"{vn(abs(nf_c.estimate), 1)}% ({ci(nf_c, '%', -1 if nf_c.estimate < 0 else 1)}).")
 sec.append(P(fc_txt))
+# mô hình dự báo nào đưa vào LP: MLP (MAE thấp hơn) hay Random Forest (tools/tune_lp_forecast.py --model MLP, tools/compare_forecast_model.py)
+if (R / "fc_model_stats.csv").exists():
+    sys.path.insert(0, str(ROOT / "tools"))
+    from tune_lp_forecast import choose
+    fm = pd.read_csv(R / "fc_model_stats.csv")
+    ob = {m: choose(pd.read_csv(R / f"tune_lp_forecast{'' if m == C.FORECAST_MODEL else '_' + m}.csv")) for m in ("RandomForest", "MLP")}
+    same = ob["MLP"][:4] == ob["RandomForest"][:4]
+    mr = st[st.comparison == "MLP so với RandomForest"]
+    mr = mr.set_index(mr.config.str[0])
+    un = fm[fm.metric.str.contains("thiếu")]
+    co = fm[fm.metric.str.contains("chi phí")]
+    fu = lambda pol, i: un[(un.policy == pol) & (un["info"] == i) & (un.p_max_kW == 40)].iloc[0]
+    lp_p, hy_p = fu("LP-rolling", "predicted"), fu("LP-hybrid", "predicted")
+    sec.append(P(
+        f"**MAE tốt hơn có cho lịch sạc tốt hơn không?** MLP dự báo tốt hơn Random Forest (gộp {K} cửa sổ, MAE giảm "
+        f"{vn(mr.loc['N'].estimate, 1)}% với N và {vn(mr.loc['L'].estimate, 1)}% với L), nhưng LP dùng Random Forest. Chọn lại mọi tham "
+        f"số dùng dự báo của LP với dự báo MLP trên cùng khoảng kiểm định cho ra "
+        + ("đúng các tham số như Random Forest" if same else "tham số khác") +
+        f", và mục tiêu kiểm định tốt nhất là ${vn(ob['MLP'][4])} so với ${vn(ob['RandomForest'][4])} của Random Forest; theo quy "
+        f"tắc chọn không nhìn tập kiểm thử, Random Forest được giữ. Trên {K} cửa sổ, thay Random Forest bằng MLP (cùng tham số) "
+        f"làm kWh thiếu lệch tối đa {vn(un.estimate.abs().max(), 1)} kWh trên tổng {vn(un.rf_total.min())}–{vn(un.rf_total.max())} kWh "
+        f"(ở predicted, 40 kW: LP-rolling {vn(-lp_p.estimate, 1)} kWh, KTC {vn(-lp_p.CI95_high, 1)} – {vn(-lp_p.CI95_low, 1)} kWh; "
+        f"Hybrid {vn(-hy_p.estimate, 1)} kWh, KTC {vn(-hy_p.CI95_high, 1)} – {vn(-hy_p.CI95_low, 1)} kWh; số dương = MLP thiếu nhiều hơn), "
+        + ("không cấu hình nào có ý nghĩa thống kê" if (un.significant_95 == "không").all() else
+           f"{(un.significant_95 == 'có').sum()}/{len(un)} cấu hình có ý nghĩa thống kê ("
+           + "; ".join(f"{r.policy}, {r['info']}, {vn(r.p_max_kW)} kW: MLP thiếu {'ít' if r.estimate > 0 else 'nhiều'} hơn "
+                       f"{vn(abs(r.estimate), 1)} kWh" for _, r in un[un.significant_95 == "có"].iterrows()) + ")")
+        + f", "
+        f"và chi phí lệch tối đa {vn(co.estimate.abs().max(), 2)}%. Như vậy độ chính xác dự báo N, L tốt hơn không chuyển thành lịch "
+        "sạc tốt hơn: trong thiết kế này dự báo N, L chỉ bật khoảng đệm và đặt mục tiêu đỉnh, nên đóng vai trò nhánh bổ trợ; thông "
+        "tin quyết định chất lượng lịch là ước lượng nhu cầu của từng xe (mục 5.8)."))
 qd_mode = bq.q_dur.mode().iloc[0]
 red_m = st[(st.comparison == "predicted so với declared (LP-rolling)") & st.config.str.contains(", 40")].iloc[0]
 sec.append(P(f"**Độ ổn định của mô hình từng xe.** Với khoảng chọn phân vị {C.BACKTEST_VAL_DAYS // 7} tuần, phân vị thời gian đỗ "
@@ -286,7 +346,9 @@ r2, s2 = short("predicted so với declared (LP-rolling)", f"{C.TARIFF}, predict
 r3, s3 = short("LP-rolling so với LP-rolling-nofc", f"{C.TARIFF}, predicted, 40", unmet=True)
 sum_txt = (f"Kiểm thử trên {K} cửa sổ liên tiếp ({ndays} ngày): LP tiết kiệm {s1}; dự báo từng xe giảm kWh thiếu {s2}"
            f"{'' if r2.significant_95 == 'có' else ' – không có ý nghĩa khi gộp'}; dùng dự báo trong LP giảm kWh thiếu (predicted, 40 kW) {s3}"
-           f"{'' if r3.significant_95 == 'có' else ' – không có ý nghĩa khi gộp'}.")
+           f"{'' if r3.significant_95 == 'có' else ' – không có ý nghĩa khi gộp'}. "
+           + (f"Mọi kết luận này vẫn có ý nghĩa khi chỉ dùng {NCL} cửa sổ sau khoảng chọn tham số LP, tức hoàn toàn ngoài mẫu."
+              if len(csig) == len(st) else f"Chỉ dùng {NCL} cửa sổ hoàn toàn ngoài mẫu, {len(csig)}/{len(st)} kết luận vẫn có ý nghĩa."))
 if has("Kiểm thử trên") and has("cửa sổ liên tiếp ("):
     set_if("cửa sổ liên tiếp (", sum_txt)
 else:
@@ -318,7 +380,9 @@ set_if("Dự báo nhu cầu từng xe có giá trị",
 # ------------------------------------------------------------------ chương 7
 set_if("Chỉ có dữ liệu của một trạm",
        f"Chỉ có dữ liệu của một trạm: kiểm thử nhiều giai đoạn gồm {K} cửa sổ ({ndays} ngày), nhưng các cửa sổ đầu có ít dữ "
-       "liệu huấn luyện và nằm sát giai đoạn chuyển chế độ; chưa kiểm tra trên trạm khác. Bootstrap khối vẫn coi các khối là độc lập.")
+       "liệu huấn luyện và nằm sát giai đoạn chuyển chế độ; chưa kiểm tra trên trạm khác. Tham số LP mùa đông được chọn một lần "
+       f"chứ không chọn lại cho từng cửa sổ, nên {K - NCL} cửa sổ đầu chỉ là kiểm thử hồi cứu (mục 5.11). Bootstrap khối vẫn coi "
+       "các khối là độc lập.")
 sa = pd.read_csv(C.DATA_PROC / "sessions.csv", parse_dates=["connect", "disconnect", "done_charging", "requested_departure"])
 sa = sa.sort_values("connect").reset_index(drop=True)
 ins = (sa.connect >= T.utc(C.SIM_START)) & (sa.connect < T.utc(C.SIM_END))

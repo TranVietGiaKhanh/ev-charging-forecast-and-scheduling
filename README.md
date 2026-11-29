@@ -17,7 +17,7 @@ ev_charging_project/
 │   ├── scheduling.py    <- bộ mô phỏng 15 phút, FCFS/EDF/LLF, LP cuốn chiếu (có/không dùng dự báo), tối ưu biết trước
 │   ├── timeaxis.py      <- giờ thực (UTC) và giờ hiển thị (địa phương)
 │   ├── stats_tests.py   <- kiểm định Diebold–Mariano, bootstrap khối theo ngày
-│   └── backtest.py      <- kiểm thử nhiều giai đoạn (rolling-origin)
+│   └── backtest.py      <- kiểm thử nhiều giai đoạn (cửa sổ cuốn chiếu)
 ├── results/             <- tự sinh: bảng kết quả .csv
 ├── figures/             <- tự sinh: hình .png
 ├── run_01_preprocess.py
@@ -37,7 +37,10 @@ ev_charging_project/
 ```bash
 pip install -r requirements.txt   # Python 3.14; phiên bản thư viện cố định để tái lập đúng số trong báo cáo
 
-# đặt file JSON/CSV ACN-Data vào data/raw/ rồi chạy lần lượt:
+# đặt file JSON/CSV ACN-Data vào data/raw/ (mục 3) rồi chạy cả pipeline bằng một lệnh:
+python run_all.py                # mọi bước bên dưới + test (~2 giờ); --quick: chỉ khoảng kiểm thử chính (~10 phút); --report: cập nhật báo cáo
+
+# hoặc chạy lần lượt:
 python run_01_preprocess.py      # -> data/processed/*.csv
 python run_02_forecast.py        # -> results/forecast_*.csv, figures/forecast_*.png, mlp_training_curve_*.png
 python run_02b_session_model.py  # -> results/session_predictions.csv, session_model_metrics.csv (~2 phút)
@@ -50,6 +53,10 @@ python make_demo_page.py         # -> docs/demo.html
 python tools/report/update_report.py   # -> cập nhật số liệu, bảng, hình trong docs/Bao_cao_Version1.docx
 ```
 
+
+Đã kiểm tra tái lập trên môi trường sạch (clone mới, venv mới chỉ cài `requirements.txt`, Python 3.14.4, Windows):
+`python run_all.py --quick` cho lại đúng từng con số của `data/processed/`, `results/schedule_summary.csv`, `results/pmax_*.csv`
+và mọi hình, chỉ khác cột thời gian giải LP (`mean_solve_time_s`, phụ thuộc máy).
 
 Tùy chọn của bước 3: `--pmax 30 40` (các mức giới hạn trạm), `--skip-lp` (bỏ LP cho nhanh), `--workers 6` (số tiến trình song song; giảm nếu máy ít RAM).
 
@@ -149,6 +156,9 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
     mục tiêu đỉnh tháng = max(đỉnh đã có, `LP_PEAK_ALPHA` = 0,8 × tải dự báo lớn nhất trong tầm nhìn): LP coi phần dưới
     mục tiêu là đã trả. Ba tham số chọn trên 25/01–21/03/2019 bằng `python tools/tune_lp_forecast.py`
     (`results/tune_lp_forecast.csv`). Bước chọn phân vị của mô hình từng xe vẫn chạy LP không có dự báo.
+    Dự báo đưa vào LP là Random Forest (`FORECAST_MODEL`): `python tools/tune_lp_forecast.py --model MLP` chọn lại với MLP
+    (ra cùng tham số, mục tiêu kiểm định kém hơn 0,1%), và `python tools/compare_forecast_model.py` so MLP với RF trên 18 cửa
+    sổ (`results/fc_model_stats.csv`): kWh thiếu và chi phí gần như không đổi, tức MAE tốt hơn không cho lịch sạc tốt hơn.
     Tác dụng chủ yếu là giảm kWh thiếu; mục tiêu đỉnh không giảm được phí đỉnh, và ở kịch bản oracle còn làm phí đỉnh
     tăng vì LP dùng công suất tới mức tải dự báo cả khi đỉnh thực của tháng thấp hơn (mục 5.11 của báo cáo).
 * Kết quả: `results/schedule_summary.csv` (mọi kịch bản × P_max), `figures/schedule_tradeoff.png` (đánh đổi theo P_max),
@@ -179,7 +189,9 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
 ## 6. Kiểm định thống kê (`run_04_stats.py`)
 
 * **Dự báo:** kiểm định Diebold–Mariano trên sai số tuyệt đối. Dự báo trước 24 giờ nên sai số các giờ liền nhau tương quan:
-  phương sai Newey–West 24 độ trễ, hiệu chỉnh mẫu nhỏ Harvey–Leybourne–Newbold, phân phối t.
+  phương sai Newey–West 24 độ trễ, hiệu chỉnh mẫu nhỏ Harvey–Leybourne–Newbold, phân phối t. Các phép so sánh định sẵn, không
+  chọn mô hình tốt nhất trên tập kiểm thử: mọi mô hình học máy so với Seasonal Naive 24h, và MLP so với Random Forest; cột
+  `p_holm` của `results/stats_forecast_dm.csv` là p hiệu chỉnh Holm cho cả họ phép so sánh.
 * **Dự báo và lập lịch:** bootstrap khối di động dạng vòng (moving block bootstrap): ghép các khối `BOOT_BLOCK_DAYS` = 7 ngày
   liên tiếp, 10.000 lần, khoảng tin cậy 95% theo phân vị. Lấy theo khối vì các ngày liền nhau phụ thuộc nhau (xe đỗ qua đêm,
   chu kỳ tuần). Ngày tính theo lịch địa phương. Cột `days_differ` cho biết bao nhiêu ngày hai chiến lược thực sự khác nhau.
@@ -187,6 +199,8 @@ toàn bộ train đúng số epoch đó, lặp với 5 hạt giống và lấy t
   (cửa sổ 22/03–30/04/2019 = khoảng kiểm thử chính; run_05 in ra "KHỚP" nếu cửa sổ này cho đúng số của run_03). Mỗi cửa sổ huấn luyện lại mọi mô hình chỉ trên dữ liệu trước nó (mô hình từng xe chọn
   phân vị trên 56 ngày ngay trước), rồi mô phỏng các chiến lược chính ở `BACKTEST_PMAX`. `run_04_stats.py` gộp mọi ngày của mọi
   cửa sổ để kiểm định (`results/stats_backtest.csv`, kèm số cửa sổ cùng chiều và nhỏ nhất/lớn nhất theo cửa sổ).
+  Tham số LP mùa đông được chọn một lần trên 25/01–21/03/2019, nên 6 cửa sổ đầu (trước hoặc trùng khoảng chọn) là kiểm thử
+  hồi cứu; các cột `clean_*` lặp lại kiểm định chỉ trên 12 cửa sổ từ 22/03/2019, hoàn toàn ngoài mẫu.
 
 ## 7. Cập nhật báo cáo (`tools/report/`)
 

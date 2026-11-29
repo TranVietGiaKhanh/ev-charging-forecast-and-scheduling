@@ -114,7 +114,7 @@ LP_SAFETY_UNC_H = {"oracle": 0.0, "declared": 1.0, "predicted": 0.0}
 LP_PEAK_ALPHA = 0.8
 LP_PEAK_COEF = "proxy"
 LP_LATE_PENALTY = {"Mùa đông": 0.5, "Mùa hè": 0.5}   # phạt sạc trong khoảng đệm ($/kWh), nhỏ hơn BIG_M; hè: 0,5 tốt nhất trong {0; 0,1; 0,2; 0,5}
-# Kiểm thử nhiều giai đoạn (run_05_backtest.py, rolling-origin): các cửa sổ LIÊN TIẾP theo giờ địa phương, cửa sổ cuối là
+# Kiểm thử nhiều giai đoạn (run_05_backtest.py): các cửa sổ LIÊN TIẾP theo giờ địa phương, cửa sổ cuối là
 # khoảng kiểm thử chính. Với mỗi cửa sổ, mọi mô hình (dự báo, mô hình từng xe, giá trị mặc định) chỉ học từ dữ liệu TRƯỚC
 # cửa sổ đó (từ TRAIN_START); phân vị của mô hình từng xe chọn trên BACKTEST_VAL_DAYS ngày ngay trước cửa sổ.
 BACKTEST_WINDOWS = [("2018-10-05", "2018-11-02"), ("2018-11-02", "2018-11-30"), ("2018-11-30", "2018-12-28"),

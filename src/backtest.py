@@ -1,5 +1,5 @@
 """
-BƯỚC 5 - KIỂM THỬ NHIỀU GIAI ĐOẠN (rolling-origin backtest)
+BƯỚC 5 - KIỂM THỬ NHIỀU GIAI ĐOẠN (cửa sổ cuốn chiếu; tham số LP mùa đông chọn một lần trên 01–03/2019, nên chỉ các cửa sổ từ SIM_START là ngoài mẫu hoàn toàn)
 
 Thay vì chỉ một khoảng kiểm thử 40 ngày, lặp lại toàn bộ quy trình trên các cửa sổ LIÊN TIẾP C.BACKTEST_WINDOWS
 (cửa sổ cuối = khoảng kiểm thử chính). Với mỗi cửa sổ [w0, w1):

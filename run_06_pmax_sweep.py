@@ -184,7 +184,7 @@ def main(p_list, workers):
     print("\nĐã lưu results/pmax_sweep.csv, pmax_bigm_check.csv, pmax_peak_check.csv và figures/pmax_*.png")
 
 
-def window_inputs():
+def window_inputs(model=C.FORECAST_MODEL):
     """Đầu vào của từng cửa sổ run_05: phiên, giá trị mặc định, dự báo nhu cầu từng xe (phân vị run_05 đã chọn, chỉ fit lại
     mô hình) và dự báo N, L ngoài mẫu đã lưu. Không học từ dữ liệu trong cửa sổ."""
     s = pd.read_csv(C.DATA_PROC / "sessions.csv", parse_dates=["connect", "disconnect", "done_charging", "requested_departure"])
@@ -200,7 +200,7 @@ def window_inputs():
         past = s[tr]
         defaults = (float(past["kwh_delivered"].median()), float(past["duration_h"].median()))
         win = fp[fp.window == wid]
-        fc = pd.DataFrame({"N": win[f"N_{C.FORECAST_MODEL}"], "L": win[f"L_{C.FORECAST_MODEL}"]})
+        fc = pd.DataFrame({"N": win[f"N_{model}"], "L": win[f"L_{model}"]})
         out.append((wid, w0, sim, defaults, fc))
     return out
 

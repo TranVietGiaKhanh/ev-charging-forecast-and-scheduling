@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.stats_tests import dm_test, boot_days, pct_better, diff
+from src.stats_tests import dm_test, boot_days, pct_better, diff, holm
 
 
 def test_dm_detects_better_forecast_and_handles_ties():
@@ -29,5 +29,12 @@ def test_bootstrap_ci_contains_estimate_and_sign():
     assert abs(est - (X[:, 1].sum() - X[:, 0].sum())) < 1e-9 and lo > 0
 
 
+def test_holm_matches_hand_computation():
+    # p = [0,01; 0,04; 0,03] -> sắp xếp 0,01·3, 0,03·2, 0,04·1 = 0,03; 0,06; 0,04 -> đơn điệu: 0,03; 0,06; 0,06
+    assert np.allclose(holm([0.01, 0.04, 0.03]), [0.03, 0.06, 0.06])
+    assert np.allclose(holm([0.5, 0.9]), [1.0, 1.0])
+
+
 if __name__ == "__main__":
-    test_dm_detects_better_forecast_and_handles_ties(); test_bootstrap_ci_contains_estimate_and_sign(); print("OK")
+    test_dm_detects_better_forecast_and_handles_ties(); test_bootstrap_ci_contains_estimate_and_sign()
+    test_holm_matches_hand_computation(); print("OK")

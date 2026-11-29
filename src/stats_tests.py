@@ -52,6 +52,21 @@ def boot_days(X, f, B=B_BOOT, seed=C.SEED, block=None):
     return float(f(X.sum(axis=0)[:, None])[0]), float(lo), float(hi), float(np.mean(vals <= 0)), n_diff
 
 
+def holm(p):
+    """p hiệu chỉnh Holm–Bonferroni cho một họ phép so sánh (giữ thứ tự đầu vào)."""
+    p = np.asarray(p, float)
+    o = np.argsort(p)
+    adj = np.minimum(1.0, np.maximum.accumulate(p[o] * (len(p) - np.arange(len(p)))))
+    out = np.empty_like(adj); out[o] = adj
+    return out
+
+
+def fc_pairs(models, base="SeasonalNaive_24h"):
+    """Các phép so sánh định sẵn (không chọn mô hình tốt nhất trên tập kiểm thử): mọi mô hình học được so với baseline,
+    và MLP so với Random Forest."""
+    return [(m, base) for m in models if not m.startswith("SeasonalNaive")] + [("MLP", "RandomForest")]
+
+
 pct_better = lambda S: 100 * (1 - S[0] / S[1])      # % giảm của cột 0 so với cột 1 (chi phí, sai số, kWh thiếu)
 diff = lambda S: S[1] - S[0]                         # cột 1 trừ cột 0 (dương: cột 0 tốt hơn)
 
@@ -80,16 +95,15 @@ def forecast_tests():
     for y in ("N", "L"):
         err = {m: fc[f"{y}_{m}"] - fc[f"{y}_actual"] for m in models}
         mae = {m: float(err[m].abs().mean()) for m in models}
-        learned = [m for m in models if not m.startswith("SeasonalNaive")]
-        best = min(learned, key=mae.get)
-        second = min([m for m in learned if m != best], key=mae.get)
-        for a, b in [(best, base), (best, second)]:
+        for a, b in fc_pairs(models, base):
             dbar, st, p = dm_test(err[a], err[b])
             dm_rows.append({"target": y, "model_A": a, "model_B": b, "MAE_A": round(mae[a], 3), "MAE_B": round(mae[b], 3),
                             "mean_abs_err_diff": round(dbar, 4), "DM_HLN_stat": round(st, 3), "p_value": round(p, 4)})
             X = np.column_stack([err[a].abs().groupby(day).sum(), err[b].abs().groupby(day).sum()])
             boot_rows.append(_row("Dự báo", f"{a} so với {b}", f"{y}, tập kiểm thử", "% giảm MAE", *boot_days(X, pct_better)))
-    return pd.DataFrame(dm_rows), boot_rows
+    dm = pd.DataFrame(dm_rows)
+    dm["p_holm"] = holm(dm.p_value).round(4)          # cả họ: mọi phép so sánh của N và L
+    return dm, boot_rows
 
 
 def _row(group, comparison, config, metric, est, lo, hi, p_le0, n_diff):
@@ -162,12 +176,20 @@ def backtest_tests():
     fp = pd.read_csv(C.RESULTS / "backtest_forecast_predictions.csv", index_col=0, parse_dates=True)
     rows = []
 
+    clean0 = C.SIM_START[:10]       # tham số LP mùa đông chọn trên [SESSION_VAL_START, SIM_START): từ đây mới hoàn toàn ngoài mẫu
+
     def add(group, comparison, config, metric, X, f, win):
         est, lo, hi, share, nd = boot_days(X, f)
-        per = [float(f(X[win == w].sum(axis=0)[:, None])[0]) for w in pd.unique(win)]
+        per = {w: float(f(X[win == w].sum(axis=0)[:, None])[0]) for w in pd.unique(win)}
         r = _row(group, comparison, config, metric, est, lo, hi, share, nd)
-        r.update({"windows_positive": f"{sum(v > 0 for v in per)}/{len(per)}",
-                  "window_min": round(min(per), 3), "window_max": round(max(per), 3)})
+        r.update({"windows_positive": f"{sum(v > 0 for v in per.values())}/{len(per)}",
+                  "window_min": round(min(per.values()), 3), "window_max": round(max(per.values()), 3)})
+        # cùng kiểm định, chỉ trên các cửa sổ không dùng dữ liệu nào để chọn tham số LP (cửa sổ liên tiếp nên vẫn ghép được)
+        cw = [w for w in per if str(w) >= clean0]
+        rc = _row("", "", "", "", *boot_days(X[np.isin(win, cw)], f))
+        r.update({"clean_windows": len(cw), "clean_estimate": rc["estimate"], "clean_CI95_low": rc["CI95_low"],
+                  "clean_CI95_high": rc["CI95_high"], "clean_windows_positive": f"{sum(per[w] > 0 for w in cw)}/{len(cw)}",
+                  "clean_significant_95": rc["significant_95"]})
         rows.append(r)
 
     # ---- dự báo: DM trên toàn bộ giờ của mọi cửa sổ, bootstrap khối theo ngày
@@ -175,9 +197,7 @@ def backtest_tests():
     models = [c[2:] for c in fp.columns if c.startswith("N_") and c != "N_actual"]
     for y in ("N", "L"):
         err = {m: fp[f"{y}_{m}"] - fp[f"{y}_actual"] for m in models}
-        mae = {m: float(err[m].abs().mean()) for m in models}
-        best = min([m for m in models if not m.startswith("SeasonalNaive")], key=mae.get)
-        for a_, b_ in [(best, "SeasonalNaive_24h"), ("MLP", "RandomForest")]:
+        for a_, b_ in fc_pairs(models):
             dbar, st, pv = dm_test(err[a_], err[b_])
             g = pd.DataFrame({"a": err[a_].abs(), "b": err[b_].abs(), "w": fp["window"], "d": day}).groupby("d")
             X = np.column_stack([g.a.sum(), g.b.sum()])

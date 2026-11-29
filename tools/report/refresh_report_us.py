@@ -219,7 +219,9 @@ set_par("Nguồn và cách áp dụng",
         f"giả bộ dữ liệu. Khoảng kiểm thử chính thuộc mùa đông, khi giá cao điểm chỉ "
         f"{usd(wpr[12])}/kWh so với {usd(wpr[0])}/kWh ban đêm. Phí công suất đỉnh tính trên công suất 15 phút lớn nhất của từng "
         "tháng, chia đều cho số ngày của tháng (tháng không trọn trong khoảng mô phỏng chỉ tính phần ngày có mặt) rồi cộng vào chi "
-        "phí của mọi chiến lược. LP-rolling đưa phí này vào hàm mục tiêu (mục 5.4). Giá chưa gồm thuế và các "
+        "phí của mọi chiến lược. Đây là mô hình chi phí xấp xỉ: khi khoảng mô phỏng chỉ phủ một phần tháng, đỉnh ghi nhận trong phần "
+        "đó có thể thấp hơn đỉnh thật của cả tháng, nên phí đỉnh không bằng hóa đơn thật; mọi chiến lược được tính cùng một cách nên "
+        "so sánh giữa chúng vẫn công bằng. LP-rolling đưa phí này vào hàm mục tiêu (mục 5.4). Giá chưa gồm thuế và các "
         "khoản phí khác; biểu giá không có quy tắc riêng cho ngày lễ.")
 
 # ------------------------------------------------------------------ 5.4
@@ -278,7 +280,9 @@ if "Vì vậy bản cập nhật bổ sung mô hình dự báo" in markup(els[i]
 i = find(els, "Dự báo: thêm HistGradientBoosting")
 if " để làm dự phòng" in markup(els[i]):
     els[i] = rewrite(els[i], [(" để làm dự phòng", "")])
-set_par(["Kỹ thuật: cố định phiên bản thư viện", "Kỹ thuật: một script"], "Kỹ thuật: một script chạy toàn bộ pipeline bằng một lệnh.")
+set_par(["Kỹ thuật: cố định phiên bản thư viện", "Kỹ thuật: một script", "Đánh giá theo thời gian:"],
+        "**Đánh giá theo thời gian:** chọn lại tham số LP cho từng cửa sổ trên khoảng kiểm định ngay trước nó (như đã làm với phân vị "
+        "của mô hình từng xe), để cả 18 cửa sổ đều ngoài mẫu; mô phỏng theo tháng lịch đầy đủ để phí công suất đỉnh đúng như hóa đơn.")
 i = find(els, "Khoảng mô phỏng: đúng khoảng kiểm thử")
 if "Nhờ vậy dự báo LP-rolling dùng luôn là ngoài mẫu" in markup(els[i]):
     els[i] = rewrite(els[i], [("Nhờ vậy dự báo LP-rolling dùng luôn là ngoài mẫu", "Nhờ vậy, dự báo mà LP-rolling dùng luôn là ngoài mẫu")])
@@ -455,23 +459,30 @@ def ptxt(y, m):
     return "; ".join(f"{k.replace('m__', '')}={'None' if v is None else v}" for k, v in p_.items())
 i = find(els, "Siêu tham số tốt nhất cho N", kind="t")
 refill(i, [[m, ptxt("N", m), ptxt("L", m)] for m in learned])
-short = {"MLP": "MLP", "RandomForest": "RF", "SeasonalNaive_24h": "SN24"}
+short = {"MLP": "MLP", "RandomForest": "RF", "Ridge": "Ridge", "SeasonalNaive_24h": "SN24"}
 full = {"MLP": "MLP", "RandomForest": "Random Forest"}
 rows16 = []
 for _, r in dmx.iterrows():
     b_ = B(f"{r.model_A} so với {r.model_B}", f"{r.target}, tập kiểm thử")
     rows16.append([r.target, f"{short[r.model_A]} so với {short[r.model_B]}", vn(r.MAE_A, 3), vn(r.MAE_B, 3), vn(r.DM_HLN_stat, 2),
-                   "< 0,001" if r.p_value < 0.001 else vn(r.p_value, 3), f"{vn(b_.estimate, 1)}% ({vn(b_.CI95_low, 1)} – {vn(b_.CI95_high, 1)}%)"])
+                   "< 0,001" if r.p_holm < 0.001 else vn(r.p_holm, 3), f"{vn(b_.estimate, 1)}% ({vn(b_.CI95_low, 1)} – {vn(b_.CI95_high, 1)}%)"])
 i = find(els, "% giảm MAE của A", kind="t")
 refill(i, rows16)
-set_par("Bảng 16.", "Bảng 16. Kiểm định cho dự báo (960 giờ kiểm thử; SN24 = Seasonal Naive 24h; DM âm: A tốt hơn)")
+set_par("Bảng 16.", f"Bảng 16. Kiểm định cho dự báo (960 giờ kiểm thử; SN24 = Seasonal Naive 24h; DM âm: A tốt hơn; p hiệu chỉnh "
+                    f"Holm cho cả {len(dmx)} phép so sánh)")
+set_par("Dự báo: kiểm định Diebold–Mariano",
+        "**Dự báo:** kiểm định Diebold–Mariano trên sai số tuyệt đối, với giả thuyết H0 là hai mô hình có sai số kỳ vọng bằng nhau. "
+        "Vì dự báo trước 24 giờ, sai số của các giờ liền nhau tương quan; phương sai được ước lượng bằng Newey–West với 24 độ trễ, "
+        "kèm hiệu chỉnh mẫu nhỏ Harvey–Leybourne–Newbold và phân phối t. Các phép so sánh được định sẵn chứ không chọn mô hình tốt "
+        "nhất trên tập kiểm thử rồi mới kiểm định: mọi mô hình học máy so với SN24, và MLP so với Random Forest; giá trị p được hiệu "
+        f"chỉnh Holm cho cả {len(dmx)} phép so sánh (N và L).")
 best = {y: min(learned, key=lambda m: fv(y, m, "MAE")) for y in ("N", "L")}
-pb = dmx[dmx.model_B.str.startswith("SeasonalNaive")].p_value.max()
+pb = dmx[dmx.model_B.str.startswith("SeasonalNaive")].p_holm.max()
 ple = "< 0,001" if pb < 0.001 else "≤ " + vn(pb, 3)
 def pair_txt(y):
     r = dmx[(dmx.target == y) & ~dmx.model_B.str.startswith("SeasonalNaive")].iloc[0]
     b_ = B(f"{r.model_A} so với {r.model_B}", f"{y}, tập kiểm thử")
-    if b_.significant_95 == "có" and r.p_value < 0.05:
+    if b_.significant_95 == "có" and r.p_holm < 0.05:
         return f"với {y}, {full[r.model_A]} tốt hơn {full[r.model_B]} {vn(b_.estimate, 1)}% và khác biệt có ý nghĩa", r, b_
     return f"với {y}, {full[r.model_A]} và {full[r.model_B]} không phân biệt được", r, b_
 (tN, rN, bN_), (tL, rL, bL_) = pair_txt("N"), pair_txt("L")
@@ -479,19 +490,20 @@ set_par("tốt nhất cho N (MAE",
         f"Dự báo: {best['N']} tốt nhất cho N (MAE {vn(fv('N', best['N'], 'MAE'), 3)} xe/giờ, tốt hơn Seasonal Naive 24h "
         f"{vn(fv('N', best['N'], 'improve_vs_SN24_%'), 1)}%), {full.get(best['L'], best['L'])} tốt nhất cho L (MAE "
         f"{vn(fv('L', best['L'], 'MAE'), 2)} kW, tốt hơn {vn(fv('L', best['L'], 'improve_vs_SN24_%'), 1)}%). Kiểm định Diebold–Mariano "
-        f"xác nhận cả hai tốt hơn baseline (p {ple}); {tN}, {tL}.")
+        f"(so sánh định sẵn, hiệu chỉnh Holm) xác nhận cả ba mô hình học máy tốt hơn baseline (p {ple}); {tN}, {tL}.")
 imp = [fv(y, m, "improve_vs_SN24_%") for y in ("N", "L") for m in learned]
 gapNL = abs(fv("N", "MLP", "MAE") - fv("N", "RandomForest", "MAE"))
 set_par("Các mô hình học được (Ridge",
         f"Các mô hình học được (Ridge, Random Forest, MLP) đều tốt hơn baseline Seasonal Naive 24h từ {vn(min(imp))}% đến "
         f"{vn(max(imp))}%. MLP và Random Forest chênh nhau rất ít (MAE ≈ {vn(gapNL, 2)}). Kiểm định ở mục 5.10 cho thấy {tN}; {tL}.")
-set_par("Mô hình tốt nhất của mỗi đại lượng",
-        f"Mô hình tốt nhất của mỗi đại lượng tốt hơn baseline Seasonal Naive 24h với p {ple}. "
-        + (f"Với N, {full[rN.model_A]} tốt hơn {full[rN.model_B]} {vn(bN_.estimate, 1)}% và khác biệt có ý nghĩa (p = {vn(rN.p_value, 3)}; KTC "
+set_par(["Mô hình tốt nhất của mỗi đại lượng", "Cả ba mô hình học máy tốt hơn"],
+        f"Cả ba mô hình học máy tốt hơn baseline Seasonal Naive 24h ở cả N và L (p sau hiệu chỉnh Holm {ple}), nên kết luận này "
+        "không phụ thuộc việc chọn mô hình nào trên tập kiểm thử. "
+        + (f"Với N, {full[rN.model_A]} tốt hơn {full[rN.model_B]} {vn(bN_.estimate, 1)}% và khác biệt có ý nghĩa (p Holm = {vn(rN.p_holm, 3)}; KTC "
            f"{vn(bN_.CI95_low, 1)} – {vn(bN_.CI95_high, 1)}%), dù rất nhỏ. " if "có ý nghĩa" in tN else
-           f"Với N, {full[rN.model_A]} và {full[rN.model_B]} không phân biệt được (p = {vn(rN.p_value, 3)}). ")
-        + (f"Với L, {full[rL.model_A]} tốt hơn {full[rL.model_B]} {vn(bL_.estimate, 1)}% (p = {vn(rL.p_value, 3)})." if "có ý nghĩa" in tL else
-           f"Với L, {full[rL.model_A]} và {full[rL.model_B]} không phân biệt được (p = {vn(rL.p_value, 3)})."))
+           f"Với N, {full[rN.model_A]} và {full[rN.model_B]} không phân biệt được (p Holm = {vn(rN.p_holm, 3)}). ")
+        + (f"Với L, {full[rL.model_A]} tốt hơn {full[rL.model_B]} {vn(bL_.estimate, 1)}% (p Holm = {vn(rL.p_holm, 3)})." if "có ý nghĩa" in tL else
+           f"Với L, {full[rL.model_A]} và {full[rL.model_B]} không phân biệt được (p Holm = {vn(rL.p_holm, 3)})."))
 
 # ------------------------------------------------------------------ 5.12 nhận xét
 s0 = find(els, "Nhận xét", find(els, "5.10. Kiểm định thống kê"))
@@ -514,7 +526,8 @@ set_par("Phí công suất đỉnh là phần tiết kiệm lớn nhất",
 set_par(["Dự báo số xe đến chỉ có giá trị trong một số điều kiện", "Dự báo số xe đến và tải trạm có giá trị nhỏ"],
         f"**Dự báo số xe đến và tải trạm có giá trị nhỏ với LP.** So với cùng LP không dùng dự báo, ở 40 kW {fv_txt}. Phần lợi "
         "chủ yếu là ít kWh thiếu hơn khi thông tin về từng xe sai, đổi bằng phí đỉnh; chừa công suất dự phòng và “xe ảo” (cũng đã "
-        "thử) không hơn. Điểm nghẽn là ước lượng nhu cầu của từng xe (mục 5.8, 5.12).", s0)
+        "thử) không hơn; thay Random Forest bằng MLP (MAE thấp hơn) cũng không đổi kết quả lập lịch (mục 5.11). Vì vậy dự báo N, L "
+        "nên xem là nhánh bổ trợ; điểm nghẽn là ước lượng nhu cầu của từng xe (mục 5.8, 5.12).", s0)
 set_par("P_max dưới 30 kW là không đủ",
         f"**P_max dưới 30 kW là không đủ** cho lượng xe của giai đoạn kiểm thử: ở 20–25 kW, mọi chiến lược có giới hạn đều thiếu từ "
         f"{vn(min(low))} đến {vn(max(low))} kWh. Chỉ số % tiết kiệm của FCFS-Capped ở P_max thấp trông cao chỉ vì nó cấp ít năng "
@@ -541,6 +554,24 @@ for r in [cells(x) for x in rows_of(els[i])[1:]]:
         r = [r[0], a or r[1], b_ or r[2]]
     rows.append(r)
 els[i] = fill_rows(els[i], rows)
+
+# ------------------------------------------------------------------ nhu cầu = kWhDelivered chỉ là đại lượng đại diện
+set_par("Sự thật” của mỗi phiên",
+        "“Sự thật” của mỗi phiên trong mô phỏng: xe rời lúc disconnectTime và cần đúng lượng kWhDelivered. kWhDelivered là lượng "
+        "điện xe đã thực nhận trong lịch sử vận hành của trạm, nên chỉ là **đại lượng đại diện cho nhu cầu**: nhu cầu thật có thể cao "
+        "hơn nếu xe rời đi trước khi đầy hoặc bị giới hạn công suất, và dữ liệu không có trạng thái pin (SOC) hay lượng điện người "
+        "dùng thật sự muốn. Vì vậy kWh thiếu và % năng lượng đáp ứng trong báo cáo được đo so với đại lượng này, và mô hình nhu cầu "
+        "từng xe (mục 5.8) cũng học để dự báo nó. Bộ lập lịch chỉ thấy xe sau khi xe cắm sạc, không biết trước xe nào sẽ đến.")
+set_par("oracle: bộ lập lịch biết đúng",
+        "**oracle:** bộ lập lịch biết đúng kWhDelivered và giờ rời thực tế của mỗi xe — cận trên của những gì lập lịch online đạt được.")
+proxy_lim = ("Nhu cầu của mỗi xe lấy bằng kWhDelivered (lượng điện đã nhận trong lịch sử), không phải nhu cầu thật của người dùng; "
+             "dữ liệu không có SOC. Nếu nhu cầu thật cao hơn, mọi chiến lược đều thiếu nhiều hơn số trong báo cáo, nên % năng lượng "
+             "đáp ứng có thể lạc quan; so sánh giữa các chiến lược vẫn dùng cùng một đại lượng nên công bằng.")
+if has("Nhu cầu của mỗi xe lấy bằng kWhDelivered"):
+    set_par("Nhu cầu của mỗi xe lấy bằng kWhDelivered", proxy_lim)
+else:
+    j = find(els, "Tải L được suy ra từ giả định sạc đều")
+    els[j + 1:j + 1] = [para(els[j], proxy_lim)]
 
 # ------------------------------------------------------------------ hình
 xml = head + "".join(els) + tail

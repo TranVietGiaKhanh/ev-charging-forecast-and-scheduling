@@ -1,0 +1,25 @@
+policy,info,p_max_kW,metric,rf_total,mlp_total,estimate,CI95_low,CI95_high,significant_95,clean_estimate,clean_CI95_low,clean_CI95_high,clean_significant_95
+LP-rolling,oracle,25.0,kWh thiếu giảm được,14965.47,14957.18,8.292,0.0,24.716,có,8.132,-0.0,24.396,không
+LP-rolling,oracle,25.0,% tiết kiệm chi phí,18515.55,18516.42,-0.005,-0.015,0.003,không,-0.008,-0.023,0.003,không
+LP-rolling,oracle,40.0,kWh thiếu giảm được,2118.86,2110.98,7.884,-0.0,23.539,không,7.771,-0.0,23.312,không
+LP-rolling,oracle,40.0,% tiết kiệm chi phí,22986.66,22987.91,-0.005,-0.054,0.04,không,-0.031,-0.097,0.005,không
+LP-rolling,declared,25.0,kWh thiếu giảm được,26376.37,26391.27,-14.899,-39.992,9.48,không,-10.507,-26.59,4.199,không
+LP-rolling,declared,25.0,% tiết kiệm chi phí,17682.38,17680.02,0.013,0.001,0.028,có,0.007,-0.006,0.02,không
+LP-rolling,declared,40.0,kWh thiếu giảm được,7253.84,7257.62,-3.784,-31.991,22.774,không,1.632,-13.102,17.742,không
+LP-rolling,declared,40.0,% tiết kiệm chi phí,23020.16,23018.46,0.007,-0.002,0.019,không,0.002,-0.006,0.011,không
+LP-rolling,predicted,25.0,kWh thiếu giảm được,24987.66,25005.34,-17.682,-51.039,12.2,không,6.869,-9.561,25.641,không
+LP-rolling,predicted,25.0,% tiết kiệm chi phí,17787.12,17784.05,0.017,0.0,0.037,có,-0.006,-0.022,0.009,không
+LP-rolling,predicted,40.0,kWh thiếu giảm được,6406.85,6424.57,-17.723,-71.967,18.406,không,6.379,-8.809,23.045,không
+LP-rolling,predicted,40.0,% tiết kiệm chi phí,23015.3,23002.29,0.057,0.002,0.144,có,0.063,-0.013,0.195,không
+LP-hybrid,oracle,25.0,kWh thiếu giảm được,14961.71,14953.41,8.292,-0.0,24.716,không,8.132,-0.0,24.396,không
+LP-hybrid,oracle,25.0,% tiết kiệm chi phí,18764.03,18765.31,-0.007,-0.017,-0.0,có,-0.01,-0.025,-0.0,có
+LP-hybrid,oracle,40.0,kWh thiếu giảm được,2096.65,2088.76,7.884,-0.0,23.539,không,7.771,-0.0,23.312,không
+LP-hybrid,oracle,40.0,% tiết kiệm chi phí,23410.51,23411.2,-0.003,-0.052,0.045,không,-0.029,-0.093,0.006,không
+LP-hybrid,declared,25.0,kWh thiếu giảm được,22638.6,22639.84,-1.24,-21.14,19.349,không,7.357,-7.518,24.876,không
+LP-hybrid,declared,25.0,% tiết kiệm chi phí,18094.94,18093.64,0.007,-0.005,0.024,không,-0.004,-0.015,0.005,không
+LP-hybrid,declared,40.0,kWh thiếu giảm được,5017.54,5029.35,-11.816,-40.493,9.188,không,3.92,-3.566,12.903,không
+LP-hybrid,declared,40.0,% tiết kiệm chi phí,23191.97,23189.39,0.011,0.001,0.026,có,0.002,-0.003,0.007,không
+LP-hybrid,predicted,25.0,kWh thiếu giảm được,20766.03,20762.56,3.47,-11.925,19.085,không,6.183,-4.32,18.353,không
+LP-hybrid,predicted,25.0,% tiết kiệm chi phí,18291.0,18290.09,0.005,-0.006,0.02,không,-0.004,-0.012,0.003,không
+LP-hybrid,predicted,40.0,kWh thiếu giảm được,4716.54,4738.11,-21.577,-81.609,12.733,không,1.251,-8.884,11.38,không
+LP-hybrid,predicted,40.0,% tiết kiệm chi phí,23200.3,23189.9,0.045,0.005,0.101,có,0.042,0.0,0.117,có

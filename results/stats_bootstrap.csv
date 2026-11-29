@@ -1,8 +1,12 @@
 group,comparison,config,metric,estimate,CI95_low,CI95_high,boot_share_le_0,days_differ,significant_95
+Dự báo,Ridge so với SeasonalNaive_24h,"N, tập kiểm thử",% giảm MAE,15.929,10.959,20.622,0.0,40,có
+Dự báo,RandomForest so với SeasonalNaive_24h,"N, tập kiểm thử",% giảm MAE,24.55,22.123,26.986,0.0,40,có
 Dự báo,MLP so với SeasonalNaive_24h,"N, tập kiểm thử",% giảm MAE,27.657,23.908,31.129,0.0,40,có
 Dự báo,MLP so với RandomForest,"N, tập kiểm thử",% giảm MAE,4.118,1.126,7.223,0.0029,40,có
+Dự báo,Ridge so với SeasonalNaive_24h,"L, tập kiểm thử",% giảm MAE,25.253,18.909,30.614,0.0,40,có
 Dự báo,RandomForest so với SeasonalNaive_24h,"L, tập kiểm thử",% giảm MAE,34.699,30.542,38.55,0.0,40,có
-Dự báo,RandomForest so với MLP,"L, tập kiểm thử",% giảm MAE,0.689,-2.237,3.407,0.3137,40,không
+Dự báo,MLP so với SeasonalNaive_24h,"L, tập kiểm thử",% giảm MAE,34.246,29.833,38.166,0.0,40,có
+Dự báo,MLP so với RandomForest,"L, tập kiểm thử",% giảm MAE,-0.694,-3.527,2.188,0.6863,40,không
 Lập lịch,LP-rolling so với FCFS-Uncontrolled,"SCE_TOU_EV_4, oracle, 40 kW",% tiết kiệm chi phí,42.217,38.182,45.007,0.0,40,có
 Giá trị dự báo xe đến,LP-rolling so với LP-rolling-nofc,"SCE_TOU_EV_4, oracle, 40 kW",% tiết kiệm chi phí,-1.648,-4.054,0.06,0.9438,19,không
 Giá trị dự báo xe đến,LP-rolling so với LP-rolling-nofc,"SCE_TOU_EV_4, oracle, 40 kW",kWh thiếu giảm được,0.0,0.0,0.0,1.0,0,không

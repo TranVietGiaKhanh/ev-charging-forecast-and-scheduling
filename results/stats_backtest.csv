@@ -1,17 +1,21 @@
-group,comparison,config,metric,estimate,CI95_low,CI95_high,boot_share_le_0,days_differ,significant_95,windows_positive,window_min,window_max
-Dự báo,MLP so với SeasonalNaive_24h,"N, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,25.395,21.785,28.415,0.0,513,có,17/18,-3.119,38.854
-Dự báo,MLP so với RandomForest,"N, 18 cửa sổ (DM p = 0.0001)",% giảm MAE,2.614,1.108,4.044,0.0002,513,có,16/18,-7.142,10.651
-Dự báo,MLP so với SeasonalNaive_24h,"L, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,32.487,29.045,35.454,0.0,513,có,18/18,9.791,42.083
-Dự báo,MLP so với RandomForest,"L, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,4.065,2.754,5.403,0.0,513,có,15/18,-0.754,10.252
-Lập lịch,LP-rolling so với FCFS-Uncontrolled,"SCE_TOU_EV_4, oracle, 40 kW",% tiết kiệm chi phí,44.2,42.039,46.283,0.0,512,có,18/18,31.725,58.684
-Giá trị dự báo từng xe,predicted so với declared (LP-rolling),"SCE_TOU_EV_4, predicted/declared, 25 kW",% giảm kWh thiếu,5.265,3.159,8.082,0.0,375,có,15/18,-3.836,22.037
-Giá trị dự báo từng xe,predicted so với declared (LP-rolling),"SCE_TOU_EV_4, predicted/declared, 40 kW",% giảm kWh thiếu,11.676,6.882,20.893,0.0,331,có,17/18,-56.532,61.065
-Lập lịch,LLF so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,2071.918,1453.864,2813.397,0.0,275,có,18/18,13.124,746.686
-Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, oracle, 40 kW",% tiết kiệm chi phí,-1.136,-1.699,-0.511,0.9991,361,có,2/18,-4.354,5.896
-Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, predicted, 40 kW",% tiết kiệm chi phí,-0.692,-0.995,-0.328,0.9993,377,có,2/18,-2.506,3.614
-Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,919.857,728.751,1120.096,0.0,315,có,18/18,4.294,117.201
-Lập lịch,LP-hybrid so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,1690.31,1133.635,2362.401,0.0,264,có,18/18,12.256,668.407
-Lập lịch,LP-hybrid so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",% tiết kiệm chi phí,-0.804,-1.04,-0.582,1.0,397,có,2/18,-3.148,0.895
-Lập lịch,LLF so với LP-hybrid,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,381.608,250.872,517.577,0.0,230,có,15/18,-5.97,78.279
-Giá trị dự báo xe đến,LP-rolling so với LP-rolling-nofc,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,289.877,139.12,456.93,0.0001,144,có,15/18,-6.391,52.127
-Giá trị dự báo xe đến,LP-rolling so với LP-rolling-nofc,"SCE_TOU_EV_4, predicted, 40 kW",% tiết kiệm chi phí,-0.068,-0.124,-0.014,0.9936,200,có,4/18,-0.392,0.163
+group,comparison,config,metric,estimate,CI95_low,CI95_high,boot_share_le_0,days_differ,significant_95,windows_positive,window_min,window_max,clean_windows,clean_estimate,clean_CI95_low,clean_CI95_high,clean_windows_positive,clean_significant_95
+Dự báo,Ridge so với SeasonalNaive_24h,"N, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,13.957,9.7,17.51,0.0,513,có,15/18,-19.334,30.751,12,16.201,13.123,18.766,11/12,có
+Dự báo,RandomForest so với SeasonalNaive_24h,"N, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,23.393,19.71,26.511,0.0,513,có,18/18,1.408,36.787,12,25.972,22.991,28.441,12/12,có
+Dự báo,MLP so với SeasonalNaive_24h,"N, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,25.395,21.785,28.415,0.0,513,có,17/18,-3.119,38.854,12,28.228,25.818,30.298,12/12,có
+Dự báo,MLP so với RandomForest,"N, 18 cửa sổ (DM p = 0.0001)",% giảm MAE,2.614,1.108,4.044,0.0002,513,có,16/18,-7.142,10.651,12,3.048,1.619,4.533,11/12,có
+Dự báo,Ridge so với SeasonalNaive_24h,"L, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,22.228,18.368,25.472,0.0,513,có,17/18,-9.209,34.877,12,23.232,19.163,26.415,11/12,có
+Dự báo,RandomForest so với SeasonalNaive_24h,"L, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,29.626,26.131,32.637,0.0,513,có,18/18,4.167,39.366,12,31.479,27.919,34.343,12/12,có
+Dự báo,MLP so với SeasonalNaive_24h,"L, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,32.487,29.045,35.454,0.0,513,có,18/18,9.791,42.083,12,34.811,31.251,37.607,12/12,có
+Dự báo,MLP so với RandomForest,"L, 18 cửa sổ (DM p = 0.0000)",% giảm MAE,4.065,2.754,5.403,0.0,513,có,15/18,-0.754,10.252,12,4.863,3.056,6.669,10/12,có
+Lập lịch,LP-rolling so với FCFS-Uncontrolled,"SCE_TOU_EV_4, oracle, 40 kW",% tiết kiệm chi phí,44.2,42.039,46.283,0.0,512,có,18/18,31.725,58.684,12,41.282,39.239,43.29,12/12,có
+Giá trị dự báo từng xe,predicted so với declared (LP-rolling),"SCE_TOU_EV_4, predicted/declared, 25 kW",% giảm kWh thiếu,5.265,3.159,8.082,0.0,375,có,15/18,-3.836,22.037,12,10.559,7.618,13.761,11/12,có
+Giá trị dự báo từng xe,predicted so với declared (LP-rolling),"SCE_TOU_EV_4, predicted/declared, 40 kW",% giảm kWh thiếu,11.676,6.882,20.893,0.0,331,có,17/18,-56.532,61.065,12,33.497,24.683,41.456,11/12,có
+Lập lịch,LLF so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,2071.918,1453.864,2813.397,0.0,275,có,18/18,13.124,746.686,12,637.93,510.675,770.075,12/12,có
+Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, oracle, 40 kW",% tiết kiệm chi phí,-1.136,-1.699,-0.511,0.9991,361,có,2/18,-4.354,5.896,12,-1.657,-2.412,-0.725,1/12,có
+Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, predicted, 40 kW",% tiết kiệm chi phí,-0.692,-0.995,-0.328,0.9993,377,có,2/18,-2.506,3.614,12,-0.814,-1.214,-0.287,1/12,có
+Lập lịch,LP-rolling so với LP-basic,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,919.857,728.751,1120.096,0.0,315,có,18/18,4.294,117.201,12,465.592,338.736,599.304,12/12,có
+Lập lịch,LP-hybrid so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,1690.31,1133.635,2362.401,0.0,264,có,18/18,12.256,668.407,12,520.203,416.918,630.654,12/12,có
+Lập lịch,LP-hybrid so với LP-rolling,"SCE_TOU_EV_4, predicted, 40 kW",% tiết kiệm chi phí,-0.804,-1.04,-0.582,1.0,397,có,2/18,-3.148,0.895,12,-0.487,-0.683,-0.282,2/12,có
+Lập lịch,LLF so với LP-hybrid,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,381.608,250.872,517.577,0.0,230,có,15/18,-5.97,78.279,12,117.727,54.625,181.151,9/12,có
+Giá trị dự báo xe đến,LP-rolling so với LP-rolling-nofc,"SCE_TOU_EV_4, predicted, 40 kW",kWh thiếu giảm được,289.877,139.12,456.93,0.0001,144,có,15/18,-6.391,52.127,12,145.336,68.205,233.134,10/12,có
+Giá trị dự báo xe đến,LP-rolling so với LP-rolling-nofc,"SCE_TOU_EV_4, predicted, 40 kW",% tiết kiệm chi phí,-0.068,-0.124,-0.014,0.9936,200,có,4/18,-0.392,0.163,12,-0.055,-0.109,-0.006,3/12,có
